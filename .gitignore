@@ -13,3 +13,4 @@ config.conf
 config.txt
 *.jpg
 mcp_config.json
+*.har
