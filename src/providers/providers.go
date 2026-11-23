@@ -30,6 +30,7 @@ import (
 	"github.com/aandrew-me/tgpt/v2/src/providers/pollinations"
 	"github.com/aandrew-me/tgpt/v2/src/providers/powerbrain"
 	"github.com/aandrew-me/tgpt/v2/src/providers/rapidmlx"
+	"github.com/aandrew-me/tgpt/v2/src/providers/qai"
 	"github.com/aandrew-me/tgpt/v2/src/providers/runcrate"
 	"github.com/aandrew-me/tgpt/v2/src/providers/synap"
 	"github.com/aandrew-me/tgpt/v2/src/providers/trustedrouter"
@@ -38,7 +39,7 @@ import (
 )
 
 var AvailableProviders = []string{
-	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "fx", "isou", "gemini", "groq", "koboldai", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "rapidmlx", "runcrate", "synap", "trustedrouter",
+	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "fx", "isou", "gemini", "groq", "koboldai", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "qai", "rapidmlx", "runcrate", "synap", "trustedrouter",
 }
 
 func IsValidProvider(name string) bool {
@@ -116,6 +117,8 @@ func GetMainText(line string, provider string, input string) string {
 		return pollinations.GetMainText(line)
 	case "powerbrain":
 		return powerbrain.GetMainText(line)
+	case "qai":
+		return qai.GetMainText(line)
 	case "rapidmlx":
 		return rapidmlx.GetMainText(line)
 	case "runcrate":
@@ -192,6 +195,8 @@ func NewRequest(input string, params structs.Params, extraOptions structs.ExtraO
 		return pollinations.NewRequest(input, params)
 	case "powerbrain":
 		return powerbrain.NewRequest(input, params)
+	case "qai":
+		return qai.NewRequest(input, params)
 	case "rapidmlx":
 		return rapidmlx.NewRequest(input, params)
 	case "runcrate":

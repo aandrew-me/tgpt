@@ -10,7 +10,7 @@ func TestSupportsTools(t *testing.T) {
 		}
 	}
 
-	unsupported := []string{"aihorde", "deepseek-web", "fx", "isou", "koboldai", "powerbrain", "invalid"}
+	unsupported := []string{"aihorde", "deepseek-web", "fx", "isou", "koboldai", "powerbrain", "qai", "invalid"}
 	for _, p := range unsupported {
 		if SupportsTools(p) {
 			t.Errorf("expected provider %q NOT to support tools", p)
@@ -23,6 +23,10 @@ func TestSupportsTools(t *testing.T) {
 
 	if !IsValidProvider("fx") {
 		t.Errorf("expected fx to be a valid provider")
+	}
+
+	if !IsValidProvider("qai") {
+		t.Errorf("expected qai to be a valid provider")
 	}
 }
 
