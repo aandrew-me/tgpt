@@ -1311,7 +1311,7 @@ func ShowHelpMessage() {
 	boldBlue.Println("\nSome additional options can be set. However not all options are supported by all providers. Not supported options will just be ignored.")
 	fmt.Printf("%-50v Set Model\n", "--model")
 	fmt.Printf("%-50v Set API Key. (Env: <PROVIDER>_API_KEY, then AI_API_KEY as a fallback)\n", "--key")
-	fmt.Printf("%-50v Set API endpoint url. You need to provide the full URL. Supported by openai, opencode, openrouter, ollama, litellm, groq, gemini, deepseek, omniroute, atlascloud, apiroute, cheaperinference, demonroute, runcrate, synap, obscurifyai, trustedrouter\n", "--url")
+	fmt.Printf("%-50v Set API endpoint url. You need to provide the full URL. Supported by openai, opencode, openrouter, ollama, litellm, groq, gemini, deepseek, omniroute, atlascloud, apiroute, cheaperinference, demonroute, runcrate, synap, obscurifyai, trustedrouter, morse\n", "--url")
 	fmt.Printf("%-50v Set filepath to log conversation to (For interactive modes)\n", "--log")
 	fmt.Printf("%-50v Start or resume a named interactive session\n", "--session")
 	fmt.Printf("%-50v Resume the latest interactive session\n", "-r, --resume")
@@ -1342,7 +1342,7 @@ func ShowHelpMessage() {
 
 	boldBlue.Println("\nProviders:")
 	fmt.Println("The default provider is opencode. The AI_PROVIDER environment variable can be used to specify a different provider.")
-	fmt.Println("Available providers to use: anyapi, aihorde, aitopia, atlascloud, apiroute, cheaperinference, deepseek, deepseek-web, demonroute, fx, gemini, groq, isou, koboldai, minimax, obscurifyai, ollama, ollamacloud, omniroute, openai, openrouter, opencode, pollinations, powerbrain, runcrate, synap, trustedrouter.")
+	fmt.Println("Available providers to use: anyapi, aihorde, aitopia, atlascloud, apiroute, cheaperinference, deepseek, deepseek-web, demonroute, fx, gemini, groq, isou, koboldai, minimax, morse, obscurifyai, ollama, ollamacloud, omniroute, openai, openrouter, opencode, pollinations, powerbrain, runcrate, synap, trustedrouter.")
 
 	bold.Println("\nProvider: anyapi")
 	fmt.Println("Multi-model API with 100k free anytokens per day. Recognizes ANYAPI_API_KEY and ANYAPI_MODEL env vars. Default model: openai/gpt-4o-mini. Supports chat and image generation. Docs: https://docs.anyapi.ai/")
@@ -1358,6 +1358,9 @@ func ShowHelpMessage() {
 
 	bold.Println("\nProvider: cheaperinference")
 	fmt.Println("OpenAI-compatible Cheaper Inference gateway. Recognizes CHEAPERINFERENCE_API_KEY, CHEAPERINFERENCE_MODEL, CHEAPERINFERENCE_URL and CHEAPERINFERENCE_BASE_URL env vars. Default model: gpt-5.6-luna. Docs: https://cheaperinference.com/docs")
+
+	bold.Println("\nProvider: morse")
+	fmt.Println("OpenAI-compatible Morse API (private, with uncensored and standard open-weight models). Recognizes MORSE_API_KEY, MORSE_MODEL, MORSE_URL and MORSE_BASE_URL env vars. Default model: z-ai/glm-5.3-flash-uncensored. Model list: https://inference.trymorse.ai/v1/models. Docs: https://trymorse.ai/inference/docs")
 
 	bold.Println("\nProvider: obscurifyai")
 	fmt.Println("OpenAI-compatible Obscurify.ai API. Recognizes OBSCURIFY_API_KEY, OBSCURIFY_MODEL, OBSCURIFY_URL and OBSCURIFY_BASE_URL env vars. Default model: deepseek/deepseek-v4-flash. Docs: https://obscurify.ai/api-docs")
