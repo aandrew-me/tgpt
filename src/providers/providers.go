@@ -20,6 +20,7 @@ import (
 	"github.com/aandrew-me/tgpt/v2/src/providers/koboldai"
 	"github.com/aandrew-me/tgpt/v2/src/providers/litellm"
 	"github.com/aandrew-me/tgpt/v2/src/providers/minimax"
+	"github.com/aandrew-me/tgpt/v2/src/providers/morse"
 	"github.com/aandrew-me/tgpt/v2/src/providers/obscurifyai"
 	"github.com/aandrew-me/tgpt/v2/src/providers/ollama"
 	"github.com/aandrew-me/tgpt/v2/src/providers/omniroute"
@@ -36,7 +37,7 @@ import (
 )
 
 var AvailableProviders = []string{
-	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "fx", "isou", "gemini", "groq", "koboldai", "litellm", "minimax", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "runcrate", "synap", "trustedrouter",
+	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "fx", "isou", "gemini", "groq", "koboldai", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "runcrate", "synap", "trustedrouter",
 }
 
 func IsValidProvider(name string) bool {
@@ -53,7 +54,7 @@ func SupportsTools(provider string) bool {
 		provider = "opencode"
 	}
 	switch provider {
-	case "anyapi", "atlascloud", "apiroute", "cheaperinference", "deepseek", "demonroute", "gemini", "groq", "litellm", "minimax", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "runcrate", "synap", "trustedrouter":
+	case "anyapi", "atlascloud", "apiroute", "cheaperinference", "deepseek", "demonroute", "gemini", "groq", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "runcrate", "synap", "trustedrouter":
 		return true
 	default:
 		return false
@@ -94,6 +95,8 @@ func GetMainText(line string, provider string, input string) string {
 		return litellm.GetMainText(line)
 	case "minimax":
 		return minimax.GetMainText(line)
+	case "morse":
+		return morse.GetMainText(line)
 	case "obscurifyai":
 		return obscurifyai.GetMainText(line)
 	case "ollama":
@@ -166,6 +169,8 @@ func NewRequest(input string, params structs.Params, extraOptions structs.ExtraO
 		return litellm.NewRequest(input, params)
 	case "minimax":
 		return minimax.NewRequest(input, params)
+	case "morse":
+		return morse.NewRequest(input, params)
 	case "obscurifyai":
 		return obscurifyai.NewRequest(input, params)
 	case "ollama":

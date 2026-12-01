@@ -14,6 +14,7 @@
 - [KoboldAI](https://koboldai-koboldcpp-tiefighter.hf.space/) (Free) (koboldcpp/HF_SPACE_Tiefighter-13B)
 - [LiteLLM](https://docs.litellm.ai/) (AI gateway proxy, access 100+ LLM providers via unified OpenAI-compatible API, default endpoint `http://localhost:4000/v1/chat/completions`, requires `--model` flag or `LITELLM_MODEL` env var)
 - [MiniMax](https://platform.minimaxi.com/) (Requires API key, default model `MiniMax-M2.7`)
+- [Morse](https://trymorse.ai/inference?src=gh-tgpt) (Private OpenAI-compatible API with zero data retention whose catalog includes uncensored open-weight models such as `z-ai/glm-5.3-uncensored` and `deepseek-ai/deepseek-v4.1-flash-uncensored` next to standard ones, listed at https://inference.trymorse.ai/v1/models, requires `MORSE_API_KEY`, default model `z-ai/glm-5.3-flash-uncensored`, supports `MORSE_MODEL`, `MORSE_URL`, and `MORSE_BASE_URL`)
 - [Obscurify.ai](https://obscurify.ai/?utm_source=tgpt) (OpenAI-compatible API, 200+ models, account is a random account number with no email, requires `OBSCURIFY_API_KEY`, default model `deepseek/deepseek-v4-flash`, supports `OBSCURIFY_MODEL`, `OBSCURIFY_URL`, and `OBSCURIFY_BASE_URL`)
 - [Ollama](https://www.ollama.com/) (Local models) (Supports many models)
 - [OllamaCloud](https://ollama.com/) (Cloud API) (Requires OLLAMA_API_KEY, default model `gpt-oss:120b`)
