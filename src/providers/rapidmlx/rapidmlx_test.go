@@ -1,0 +1,155 @@
+package rapidmlx
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/aandrew-me/tgpt/v2/src/structs"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestGetMainText(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "valid streaming chunk",
+			input:    `data: {"id":"chatcmpl-123","choices":[{"delta":{"content":"Hello"}}]}`,
+			expected: "Hello",
+		},
+		{
+			name:     "empty choices",
+			input:    `data: {"id":"chatcmpl-123","choices":[]}`,
+			expected: "",
+		},
+		{
+			name:     "done signal",
+			input:    `data: [DONE]`,
+			expected: "",
+		},
+		{
+			name:     "empty line",
+			input:    "",
+			expected: "",
+		},
+		{
+			name:     "malformed json",
+			input:    `data: {invalid json}`,
+			expected: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := GetMainText(tt.input)
+			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestEndpoint(t *testing.T) {
+	t.Setenv("RAPID_MLX_URL", "")
+	t.Setenv("RAPID_MLX_BASE_URL", "")
+
+	params := structs.Params{}
+	assert.Equal(t, "http://localhost:8000/v1/chat/completions", endpoint(params))
+
+	t.Setenv("RAPID_MLX_BASE_URL", "http://localhost:9000/v1/")
+	assert.Equal(t, "http://localhost:9000/v1/chat/completions", endpoint(params))
+
+	t.Setenv("RAPID_MLX_URL", "http://localhost:9001/custom")
+	assert.Equal(t, "http://localhost:9001/custom", endpoint(params))
+
+	params.Url = "http://localhost:9002/override"
+	assert.Equal(t, "http://localhost:9002/override", endpoint(params))
+}
+
+func TestNewRequestBodyFormat(t *testing.T) {
+	for _, name := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
+		t.Setenv(name, "")
+	}
+
+	tests := []struct {
+		name          string
+		envModel      string
+		envKey        string
+		globalKey     string
+		flagModel     string
+		flagKey       string
+		model         string
+		authorization []string
+	}{
+		{
+			name:  "default model and no authorization",
+			model: "default",
+		},
+		{
+			name:          "global key fallback",
+			globalKey:     "global-key",
+			model:         "default",
+			authorization: []string{"Bearer global-key"},
+		},
+		{
+			name:          "provider environment",
+			envModel:      "env-model",
+			envKey:        "env-key",
+			globalKey:     "global-key",
+			model:         "env-model",
+			authorization: []string{"Bearer env-key"},
+		},
+		{
+			name:          "flags override environment",
+			envModel:      "env-model",
+			envKey:        "env-key",
+			globalKey:     "global-key",
+			flagModel:     "flag-model",
+			flagKey:       "flag-key",
+			model:         "flag-model",
+			authorization: []string{"Bearer flag-key"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("RAPID_MLX_MODEL", tt.envModel)
+			t.Setenv("RAPID_MLX_API_KEY", tt.envKey)
+			t.Setenv("AI_API_KEY", tt.globalKey)
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodPost, r.Method)
+				assert.Equal(t, "/v1/chat/completions", r.URL.Path)
+				assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
+				assert.Equal(t, tt.authorization, r.Header.Values("Authorization"))
+
+				var body RequestBody
+				if assert.NoError(t, json.NewDecoder(r.Body).Decode(&body)) {
+					assert.Equal(t, tt.model, body.Model)
+					assert.True(t, body.Stream)
+					assert.Equal(t, []any{
+						map[string]any{"role": "system", "content": "You are a helpful assistant"},
+						map[string]any{"role": "user", "content": "Hello"},
+					}, body.Messages)
+				}
+
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+
+			resp, err := NewRequest("Hello", structs.Params{
+				Provider:     "rapidmlx",
+				Url:          server.URL + "/v1/chat/completions",
+				ApiModel:     tt.flagModel,
+				ApiKey:       tt.flagKey,
+				SystemPrompt: "You are a helpful assistant",
+			})
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+		})
+	}
+}
