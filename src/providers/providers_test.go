@@ -3,7 +3,7 @@ package providers
 import "testing"
 
 func TestSupportsTools(t *testing.T) {
-	supported := []string{"openai", "opencode", "gemini", "groq", "deepseek", "ollama", "ollamacloud", "litellm", "minimax", "omniroute", "openrouter", "anyapi", "atlascloud", "apiroute", "cheaperinference", "demonroute", "obscurifyai", "pollinations", "runcrate", "trustedrouter", "morse", ""}
+	supported := []string{"openai", "opencode", "gemini", "groq", "deepseek", "ollama", "ollamacloud", "litellm", "minimax", "omniroute", "openrouter", "anyapi", "atlascloud", "apiroute", "cheaperinference", "demonroute", "obscurifyai", "pollinations", "rapidmlx", "runcrate", "trustedrouter", "morse", ""}
 	for _, p := range supported {
 		if !SupportsTools(p) {
 			t.Errorf("expected provider %q to support tools", p)
