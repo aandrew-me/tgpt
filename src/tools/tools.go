@@ -1083,6 +1083,10 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 
 			cleanPattern := filepath.ToSlash(pattern)
 			hasPath := strings.Contains(cleanPattern, "/")
+			var doubleStarRe *regexp.Regexp
+			if hasPath && strings.Contains(cleanPattern, "**") {
+				doubleStarRe, _ = compileDoubleStarGlob(cleanPattern)
+			}
 
 			err := filepath.WalkDir(searchPath, func(p string, d fs.DirEntry, err error) error {
 				if err != nil {
@@ -1103,18 +1107,9 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 
 				var matched bool
 				if hasPath {
-					if strings.Contains(cleanPattern, "**") {
-						parts := strings.Split(cleanPattern, "**")
-						for i, part := range parts {
-							parts[i] = regexp.QuoteMeta(part)
-						}
-						regexStr := "^" + strings.Join(parts, ".*") + "$"
-						regexStr = strings.ReplaceAll(regexStr, `\*`, `[^/]*`)
-						regexStr = strings.ReplaceAll(regexStr, `\?`, `[^/]`)
-						if re, err := regexp.Compile(regexStr); err == nil {
-							matched = re.MatchString(slashRel)
-						}
-					} else {
+					if doubleStarRe != nil {
+						matched = doubleStarRe.MatchString(slashRel)
+					} else if !strings.Contains(cleanPattern, "**") {
 						// Both sides use "/" here, so use path.Match: on Windows,
 						// filepath.Match lets "*" and "?" match "/" as well.
 						matched, _ = path.Match(cleanPattern, slashRel)
@@ -1146,4 +1141,30 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			return strings.Join(matches, "\n"), nil
 		})
 	}
+}
+
+func compileDoubleStarGlob(pattern string) (*regexp.Regexp, error) {
+	var b strings.Builder
+	b.WriteByte('^')
+	for i := 0; i < len(pattern); {
+		switch {
+		case strings.HasPrefix(pattern[i:], "**/"):
+			b.WriteString("(?:.+/)?")
+			i += 3
+		case strings.HasPrefix(pattern[i:], "**"):
+			b.WriteString(".*")
+			i += 2
+		case pattern[i] == '*':
+			b.WriteString("[^/]*")
+			i++
+		case pattern[i] == '?':
+			b.WriteString("[^/]")
+			i++
+		default:
+			b.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
+			i++
+		}
+	}
+	b.WriteByte('$')
+	return regexp.Compile(b.String())
 }
