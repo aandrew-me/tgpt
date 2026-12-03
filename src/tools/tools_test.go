@@ -437,6 +437,76 @@ func TestGlobTool(t *testing.T) {
 	}
 }
 
+func TestGlobToolDoubleStar(t *testing.T) {
+	dir := t.TempDir()
+	nestedDir := filepath.Join(dir, "src", "nested")
+	if err := os.MkdirAll(nestedDir, 0755); err != nil {
+		t.Fatalf("failed to create nestedDir: %v", err)
+	}
+
+	files := []string{
+		filepath.Join(dir, "app.go"),
+		filepath.Join(dir, "config.json"),
+		filepath.Join(dir, "myconfig.json"),
+		filepath.Join(dir, "src", "helper.go"),
+		filepath.Join(dir, "src", "config.json"),
+		filepath.Join(nestedDir, "deep.go"),
+		filepath.Join(nestedDir, "settings.json"),
+	}
+	for _, f := range files {
+		if err := os.WriteFile(f, []byte("x"), 0644); err != nil {
+			t.Fatalf("failed to write %s: %v", f, err)
+		}
+	}
+
+	r := NewRegistry()
+	r.RegisterBuiltinTools()
+	escapedDir := strings.ReplaceAll(dir, `\`, `\\`)
+	ctx := context.Background()
+
+	// **/*.json should match root-level and nested JSON files
+	res, err := r.Execute(ctx, "glob", `{"path": "`+escapedDir+`", "pattern": "**/*.json"}`)
+	if err != nil {
+		t.Fatalf("unexpected error executing glob: %v", err)
+	}
+	for _, want := range []string{filepath.Join(dir, "config.json"), filepath.Join(nestedDir, "settings.json")} {
+		if !strings.Contains(res, want) {
+			t.Errorf("**/*.json missed %q; got:\n%s", want, res)
+		}
+	}
+	if strings.Contains(res, "app.go") {
+		t.Errorf("**/*.json should not match app.go; got:\n%s", res)
+	}
+
+	// **/config.json should match root and nested config.json, not myconfig.json
+	res, err = r.Execute(ctx, "glob", `{"path": "`+escapedDir+`", "pattern": "**/config.json"}`)
+	if err != nil {
+		t.Fatalf("unexpected error executing glob: %v", err)
+	}
+	for _, want := range []string{filepath.Join(dir, "config.json"), filepath.Join(dir, "src", "config.json")} {
+		if !strings.Contains(res, want) {
+			t.Errorf("**/config.json missed %q; got:\n%s", want, res)
+		}
+	}
+	if strings.Contains(res, "myconfig.json") {
+		t.Errorf("**/config.json should not match myconfig.json; got:\n%s", res)
+	}
+
+	// src/**/*.go should match direct child src/helper.go and nested src/nested/deep.go
+	res, err = r.Execute(ctx, "glob", `{"path": "`+escapedDir+`", "pattern": "src/**/*.go"}`)
+	if err != nil {
+		t.Fatalf("unexpected error executing glob: %v", err)
+	}
+	for _, want := range []string{filepath.Join(dir, "src", "helper.go"), filepath.Join(nestedDir, "deep.go")} {
+		if !strings.Contains(res, want) {
+			t.Errorf("src/**/*.go missed %q; got:\n%s", want, res)
+		}
+	}
+	if strings.Contains(res, "app.go") {
+		t.Errorf("src/**/*.go should not match root app.go; got:\n%s", res)
+	}
+}
+
 func TestRegisterKeenableTool(t *testing.T) {
 	r := NewRegistry()
 	r.RegisterBuiltinTools("web_search_keenable")
