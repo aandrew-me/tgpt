@@ -645,8 +645,7 @@ func GetLastCodeBlock(markdown string) string {
 func formatToolArgs(rawArgs string) string {
 	var args map[string]any
 	if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
-		if len(rawArgs) > 100 {
-			runes := []rune(rawArgs)
+		if runes := []rune(rawArgs); len(runes) > 100 {
 			return string(runes[:100]) + "..."
 		}
 		return rawArgs
@@ -665,8 +664,7 @@ func formatToolArgs(rawArgs string) string {
 		var valStr string
 		switch val := v.(type) {
 		case string:
-			if len(val) > maxValLen {
-				runes := []rune(val)
+			if runes := []rune(val); len(runes) > maxValLen {
 				valStr = fmt.Sprintf("%q...", string(runes[:maxValLen]))
 			} else {
 				valStr = fmt.Sprintf("%q", val)
@@ -677,8 +675,7 @@ func formatToolArgs(rawArgs string) string {
 			if err != nil {
 				str = fmt.Sprintf("%v", val)
 			}
-			if len(str) > maxValLen {
-				runes := []rune(str)
+			if runes := []rune(str); len(runes) > maxValLen {
 				valStr = string(runes[:maxValLen]) + "..."
 			} else {
 				valStr = str
@@ -689,8 +686,7 @@ func formatToolArgs(rawArgs string) string {
 
 	result := strings.Join(parts, ", ")
 	maxTotalLen := 120
-	if len(result) > maxTotalLen {
-		runes := []rune(result)
+	if runes := []rune(result); len(runes) > maxTotalLen {
 		return string(runes[:maxTotalLen]) + "..."
 	}
 	return result
