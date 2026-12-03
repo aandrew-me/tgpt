@@ -252,6 +252,58 @@ func TestFormatToolArgsTruncation(t *testing.T) {
 	}
 }
 
+func TestFormatToolArgsMultibyteUTF8(t *testing.T) {
+	tests := []struct {
+		name         string
+		rawArgs      string
+		wantContains string
+		wantTrunc    bool
+	}{
+		{
+			name:         "invalid json over 100 bytes under 100 runes",
+			rawArgs:      strings.Repeat("あ", 40),
+			wantContains: strings.Repeat("あ", 40),
+			wantTrunc:    false,
+		},
+		{
+			name:         "string value over 60 bytes under 60 runes",
+			rawArgs:      `{"q":"` + strings.Repeat("あ", 25) + `"}`,
+			wantContains: `q="` + strings.Repeat("あ", 25) + `"`,
+			wantTrunc:    false,
+		},
+		{
+			name:         "non-string value over 60 bytes under 60 runes",
+			rawArgs:      `{"items":["` + strings.Repeat("あ", 25) + `"]}`,
+			wantContains: `items=["` + strings.Repeat("あ", 25) + `"]`,
+			wantTrunc:    false,
+		},
+		{
+			name:         "total result over 120 bytes under 120 runes",
+			rawArgs:      `{"a":"` + strings.Repeat("あ", 20) + `","b":"` + strings.Repeat("い", 20) + `","c":"` + strings.Repeat("う", 20) + `"}`,
+			wantContains: `c="` + strings.Repeat("う", 20) + `"`,
+			wantTrunc:    false,
+		},
+		{
+			name:         "string value over 60 runes truncates cleanly",
+			rawArgs:      `{"q":"` + strings.Repeat("あ", 70) + `"}`,
+			wantContains: `q="` + strings.Repeat("あ", 60) + `"...`,
+			wantTrunc:    true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := formatToolArgs(tt.rawArgs)
+			if !strings.Contains(got, tt.wantContains) {
+				t.Fatalf("formatToolArgs(%q) = %q, want substring %q", tt.rawArgs, got, tt.wantContains)
+			}
+			if hasEllipsis := strings.Contains(got, "..."); hasEllipsis != tt.wantTrunc {
+				t.Fatalf("formatToolArgs(%q) = %q, truncated=%v want %v", tt.rawArgs, got, hasEllipsis, tt.wantTrunc)
+			}
+		})
+	}
+}
+
 func TestDetectPackageManager(t *testing.T) {
 	tests := []struct {
 		name          string
