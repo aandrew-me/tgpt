@@ -1311,7 +1311,7 @@ func ShowHelpMessage() {
 	boldBlue.Println("\nSome additional options can be set. However not all options are supported by all providers. Not supported options will just be ignored.")
 	fmt.Printf("%-50v Set Model\n", "--model")
 	fmt.Printf("%-50v Set API Key. (Env: <PROVIDER>_API_KEY, then AI_API_KEY as a fallback)\n", "--key")
-	fmt.Printf("%-50v Set API endpoint url. You need to provide the full URL. Supported by openai, opencode, openrouter, ollama, litellm, groq, gemini, deepseek, omniroute, rapidmlx, atlascloud, apiroute, cheaperinference, demonroute, runcrate, synap, obscurifyai, trustedrouter, morse\n", "--url")
+	fmt.Printf("%-50v Set API endpoint url. You need to provide the full URL. Supported by openai, opencode, openrouter, ollama, litellm, groq, gemini, deepseek, kado, omniroute, rapidmlx, atlascloud, apiroute, cheaperinference, demonroute, runcrate, synap, obscurifyai, trustedrouter, morse\n", "--url")
 	fmt.Printf("%-50v Set filepath to log conversation to (For interactive modes)\n", "--log")
 	fmt.Printf("%-50v Start or resume a named interactive session\n", "--session")
 	fmt.Printf("%-50v Resume the latest interactive session\n", "-r, --resume")
@@ -1342,7 +1342,7 @@ func ShowHelpMessage() {
 
 	boldBlue.Println("\nProviders:")
 	fmt.Println("The default provider is opencode. The AI_PROVIDER environment variable can be used to specify a different provider.")
-	fmt.Println("Available providers to use: anyapi, aihorde, aitopia, atlascloud, apiroute, cheaperinference, deepseek, deepseek-web, demonroute, fx, gemini, groq, isou, koboldai, minimax, morse, obscurifyai, ollama, ollamacloud, omniroute, openai, openrouter, opencode, pollinations, powerbrain, rapidmlx, qai, runcrate, synap, trustedrouter.")
+	fmt.Println("Available providers to use: anyapi, aihorde, aitopia, atlascloud, apiroute, cheaperinference, deepseek, deepseek-web, demonroute, fx, gemini, groq, isou, kado, koboldai, minimax, morse, obscurifyai, ollama, ollamacloud, omniroute, openai, openrouter, opencode, pollinations, powerbrain, rapidmlx, qai, runcrate, synap, trustedrouter.")
 
 	bold.Println("\nProvider: anyapi")
 	fmt.Println("Multi-model API with 100k free anytokens per day. Recognizes ANYAPI_API_KEY and ANYAPI_MODEL env vars. Default model: openai/gpt-4o-mini. Supports chat and image generation. Docs: https://docs.anyapi.ai/")
@@ -1402,6 +1402,9 @@ func ShowHelpMessage() {
 
 	bold.Println("\nProvider: isou")
 	fmt.Println("Free provider with web search. Site: https://isou.chat/")
+
+	bold.Println("\nProvider: kado")
+	fmt.Println("OpenAI-compatible gateway with free, ad-supported inference on the Managed Free plan. Default model is kado. Set KADO_API_KEY. A local user ID is generated automatically and can be overridden with KADO_SAFETY_IDENTIFIER. Supports KADO_MODEL. https://kado.so/docs")
 
 	bold.Println("\nProvider: koboldai")
 	fmt.Println("Uses koboldcpp/HF_SPACE_Tiefighter-13B only, answers from novels")
