@@ -17,6 +17,7 @@ import (
 	"github.com/aandrew-me/tgpt/v2/src/providers/gemini"
 	"github.com/aandrew-me/tgpt/v2/src/providers/groq"
 	"github.com/aandrew-me/tgpt/v2/src/providers/isou"
+	"github.com/aandrew-me/tgpt/v2/src/providers/kado"
 	"github.com/aandrew-me/tgpt/v2/src/providers/koboldai"
 	"github.com/aandrew-me/tgpt/v2/src/providers/litellm"
 	"github.com/aandrew-me/tgpt/v2/src/providers/minimax"
@@ -29,8 +30,8 @@ import (
 	"github.com/aandrew-me/tgpt/v2/src/providers/openrouter"
 	"github.com/aandrew-me/tgpt/v2/src/providers/pollinations"
 	"github.com/aandrew-me/tgpt/v2/src/providers/powerbrain"
-	"github.com/aandrew-me/tgpt/v2/src/providers/rapidmlx"
 	"github.com/aandrew-me/tgpt/v2/src/providers/qai"
+	"github.com/aandrew-me/tgpt/v2/src/providers/rapidmlx"
 	"github.com/aandrew-me/tgpt/v2/src/providers/runcrate"
 	"github.com/aandrew-me/tgpt/v2/src/providers/synap"
 	"github.com/aandrew-me/tgpt/v2/src/providers/trustedrouter"
@@ -39,7 +40,7 @@ import (
 )
 
 var AvailableProviders = []string{
-	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "fx", "isou", "gemini", "groq", "koboldai", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "qai", "rapidmlx", "runcrate", "synap", "trustedrouter",
+	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "fx", "isou", "gemini", "groq", "kado", "koboldai", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "qai", "rapidmlx", "runcrate", "synap", "trustedrouter",
 }
 
 func IsValidProvider(name string) bool {
@@ -56,7 +57,7 @@ func SupportsTools(provider string) bool {
 		provider = "opencode"
 	}
 	switch provider {
-	case "anyapi", "atlascloud", "apiroute", "cheaperinference", "deepseek", "demonroute", "gemini", "groq", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "rapidmlx", "runcrate", "synap", "trustedrouter":
+	case "anyapi", "atlascloud", "apiroute", "cheaperinference", "deepseek", "demonroute", "gemini", "groq", "kado", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "rapidmlx", "runcrate", "synap", "trustedrouter":
 		return true
 	default:
 		return false
@@ -109,7 +110,7 @@ func GetMainText(line string, provider string, input string) string {
 		return omniroute.GetMainText(line)
 	case "opencode":
 		return opencode.GetMainText(line)
-	case "openai":
+	case "openai", "kado":
 		return openai.GetMainText(line)
 	case "openrouter":
 		return openrouter.GetMainText(line)
@@ -169,6 +170,8 @@ func NewRequest(input string, params structs.Params, extraOptions structs.ExtraO
 		return groq.NewRequest(input, params)
 	case "isou":
 		return isou.NewRequest(input, params)
+	case "kado":
+		return kado.NewRequest(input, params)
 	case "koboldai":
 		return koboldai.NewRequest(input, params)
 	case "litellm":

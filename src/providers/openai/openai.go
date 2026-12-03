@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 
@@ -15,21 +14,16 @@ import (
 )
 
 type RequestBody struct {
-	Model       string   `json:"model"`
-	Stream      bool     `json:"stream"`
-	Messages    []any    `json:"messages"`
-	Temperature *float64 `json:"temperature,omitempty"`
-	TopP        *float64 `json:"top_p,omitempty"`
-	Tools       []any    `json:"tools,omitempty"`
+	Model            string   `json:"model"`
+	Stream           bool     `json:"stream"`
+	Messages         []any    `json:"messages"`
+	Temperature      *float64 `json:"temperature,omitempty"`
+	TopP             *float64 `json:"top_p,omitempty"`
+	Tools            []any    `json:"tools,omitempty"`
+	SafetyIdentifier string   `json:"safety_identifier,omitempty"`
 }
 
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
-	client, err := client.NewClient()
-	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
-	}
-
 	model := "gpt-4.1"
 	if params.ApiModel != "" {
 		model = params.ApiModel
@@ -63,6 +57,17 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 		url = "https://api.openai.com/v1/chat/completions"
 	}
 
+	params.Url, params.ApiModel, params.ApiKey = url, model, apiKey
+	return ChatCompletion(input, params, "")
+}
+
+// ChatCompletion sends a streaming request with the resolved URL, model, and API key.
+func ChatCompletion(input string, params structs.Params, safetyIdentifier string) (*http.Response, error) {
+	client, err := client.NewClient()
+	if err != nil {
+		return nil, err
+	}
+
 	messages := make([]any, 0, len(params.PrevMessages)+2)
 	if params.SystemPrompt != "" {
 		messages = append(messages, structs.DefaultMessage{
@@ -72,10 +77,11 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	}
 
 	requestInfo := RequestBody{
-		Model:    model,
-		Stream:   true,
-		Messages: messages,
-		Tools:    params.Tools,
+		Model:            params.ApiModel,
+		Stream:           true,
+		Messages:         messages,
+		Tools:            params.Tools,
+		SafetyIdentifier: safetyIdentifier,
 	}
 	requestInfo.Temperature, requestInfo.TopP = params.SamplingOptions()
 
@@ -93,19 +99,19 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	jsonRequest, err := json.Marshal(requestInfo)
 
 	if err != nil {
-		log.Fatal("Failed to build user request")
+		return nil, fmt.Errorf("build chat request: %w", err)
 	}
 
-	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonRequest))
+	req, err := http.NewRequest("POST", params.Url, bytes.NewBuffer(jsonRequest))
 
 	if err != nil {
-		log.Fatal("Some error has occured.\nError:", err)
+		return nil, fmt.Errorf("create chat request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
 
-	if apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+apiKey)
+	if params.ApiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+params.ApiKey)
 	}
 
 	return client.Do(req)
