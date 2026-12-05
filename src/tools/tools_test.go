@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,7 +86,8 @@ func TestWriteFileTool(t *testing.T) {
 
 	escapedPath := strings.ReplaceAll(filePath, `\`, `\\`)
 	argsJSON := `{"path": "` + escapedPath + `", "content": "` + expectedContent + `"}`
-	res, err := r.Execute(context.Background(), "write_file", argsJSON)
+	ctx := context.WithValue(context.Background(), ConfirmedKey, true)
+	res, err := r.Execute(ctx, "write_file", argsJSON)
 	if err != nil {
 		t.Fatalf("unexpected error executing write_file for new file: %v", err)
 	}
@@ -157,16 +159,39 @@ func TestPreConfirmAutoExec(t *testing.T) {
 	}
 }
 
-func TestPreConfirmNewFileNoPrompt(t *testing.T) {
+func TestWriteFileDeclined(t *testing.T) {
 	dir := t.TempDir()
-	newPath := filepath.Join(dir, "non_existent_file.txt")
-	escapedPath := strings.ReplaceAll(newPath, `\`, `\\`)
-	proceed, msg, err := PreConfirm(context.Background(), "write_file", `{"path": "`+escapedPath+`"}`)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	t.Chdir(dir)
+	parentDir := filepath.Join(dir, "missing")
+	newPath := filepath.Join(parentDir, "new.txt")
+	const argsJSON = `{"path":"missing/new.txt","content":"test"}`
+	const cancelMsg = "File creation cancelled by user."
+
+	originalConfirm := confirmAction
+	t.Cleanup(func() { confirmAction = originalConfirm })
+	var prompts int
+	confirmAction = func(prompt string) (bool, error) {
+		prompts++
+		if want := fmt.Sprintf("\nCreate new file %q?", newPath); prompt != want {
+			t.Errorf("expected prompt %q, got %q", want, prompt)
+		}
+		return false, nil
 	}
-	if !proceed || msg != "" {
-		t.Fatalf("expected proceed true without confirmation for new file, got %v, %q", proceed, msg)
+
+	ctx := context.Background()
+	proceed, msg, err := PreConfirm(ctx, "write_file", argsJSON)
+	if proceed || msg != cancelMsg || err != nil || prompts != 1 {
+		t.Fatalf("expected PreConfirm to prompt and decline, got proceed=%v, msg=%q, err=%v, prompts=%d", proceed, msg, err, prompts)
+	}
+
+	r := NewRegistry()
+	r.RegisterBuiltinTools("write_file")
+	msg, err = r.Execute(ctx, "write_file", argsJSON)
+	if msg != cancelMsg || err != nil || prompts != 2 {
+		t.Fatalf("expected handler to prompt and decline, got msg=%q, err=%v, prompts=%d", msg, err, prompts)
+	}
+	if _, err := os.Stat(parentDir); !os.IsNotExist(err) {
+		t.Fatalf("expected parent directory to remain absent, got %v", err)
 	}
 }
 

@@ -123,8 +123,53 @@ const ConfirmedKey contextKey = "confirmed"
 var bold = color.New(color.Bold)
 
 // confirmAction prompts the user with an interactive yes/no question using Bubble Tea.
-func confirmAction(prompt string) (bool, error) {
+var confirmAction = func(prompt string) (bool, error) {
 	return bubbletea.ConfirmMenu(prompt, true)
+}
+
+func confirmFileWrite(filePath string, appendMode bool) (bool, string, error) {
+	displayPath := filePath
+	if !filepath.IsAbs(filePath) {
+		var err error
+		if runtime.GOOS == "windows" {
+			displayPath, err = filepath.Abs(filePath)
+		} else {
+			// Preserve .. components, which can resolve differently through symlinks.
+			var cwd string
+			cwd, err = os.Getwd()
+			displayPath = strings.TrimSuffix(cwd, "/") + "/" + filePath
+		}
+		if err != nil {
+			return false, "", fmt.Errorf("failed to get absolute file path: %w", err)
+		}
+	}
+
+	prompt := fmt.Sprintf("\nWrite to file %q?", displayPath)
+	cancelMsg := "File write cancelled by user."
+	_, statErr := os.Stat(filePath)
+	switch {
+	case errors.Is(statErr, fs.ErrNotExist):
+		prompt = fmt.Sprintf("\nCreate new file %q?", displayPath)
+		cancelMsg = "File creation cancelled by user."
+	case statErr == nil && appendMode:
+		prompt = fmt.Sprintf("\nAppend to file %q?", displayPath)
+		cancelMsg = "File append cancelled by user."
+	case statErr == nil:
+		prompt = fmt.Sprintf("\nFile %q already exists. Overwrite it?", displayPath)
+		cancelMsg = "File overwrite cancelled by user."
+	}
+
+	confirmed, err := confirmAction(prompt)
+	if errors.Is(err, bubbletea.ErrCanceled) {
+		return false, cancelMsg, nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	if !confirmed {
+		return false, cancelMsg, nil
+	}
+	return true, "", nil
 }
 
 // PreConfirm performs any interactive confirmation required for a tool call
@@ -161,27 +206,7 @@ func PreConfirm(ctx context.Context, name string, argsJSON string) (bool, string
 		filePath, _ := args["path"].(string)
 		appendMode, _ := args["append"].(bool)
 		if filePath != "" {
-			if _, err := os.Stat(filePath); err == nil {
-				var prompt string
-				var cancelMsg string
-				if appendMode {
-					prompt = fmt.Sprintf("\nAppend to file `%s` ?", filePath)
-					cancelMsg = "File append cancelled by user."
-				} else {
-					prompt = fmt.Sprintf("\nFile `%s` already exists. Overwrite it?", filePath)
-					cancelMsg = "File overwrite cancelled by user."
-				}
-				confirmed, err := confirmAction(prompt)
-				if err != nil {
-					if errors.Is(err, bubbletea.ErrCanceled) {
-						return false, cancelMsg, nil
-					}
-					return false, "", err
-				}
-				if !confirmed {
-					return false, cancelMsg, nil
-				}
-			}
+			return confirmFileWrite(filePath, appendMode)
 		}
 	case "edit_file":
 		filePath, _ := args["path"].(string)
@@ -757,26 +782,9 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			autoExec, _ := ctx.Value(AutoExecKey).(bool)
 			confirmed, _ := ctx.Value(ConfirmedKey).(bool)
 			if !autoExec && !confirmed {
-				if _, err := os.Stat(filePath); err == nil {
-					var prompt string
-					var cancelMsg string
-					if appendMode {
-						prompt = fmt.Sprintf("\nAppend to file `%s` ?", filePath)
-						cancelMsg = "File append cancelled by user."
-					} else {
-						prompt = fmt.Sprintf("\nFile `%s` already exists. Overwrite it?", filePath)
-						cancelMsg = "File overwrite cancelled by user."
-					}
-					c, err := confirmAction(prompt)
-					if err != nil {
-						if errors.Is(err, bubbletea.ErrCanceled) {
-							return cancelMsg, nil
-						}
-						return "", err
-					}
-					if !c {
-						return cancelMsg, nil
-					}
+				proceed, cancelMsg, err := confirmFileWrite(filePath, appendMode)
+				if !proceed {
+					return cancelMsg, err
 				}
 			}
 
