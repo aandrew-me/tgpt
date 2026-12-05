@@ -651,7 +651,7 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			}
 			out, err := cmd.CombinedOutput()
 			if err != nil {
-				return fmt.Sprintf("Command failed with error: %v\nOutput: %s", err, string(out)), nil
+				return "", fmt.Errorf("command failed with error: %w\nOutput: %s", err, out)
 			}
 			return string(out), nil
 		})

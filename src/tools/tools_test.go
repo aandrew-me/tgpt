@@ -73,6 +73,16 @@ func TestExecuteCommandAutoExec(t *testing.T) {
 	}
 }
 
+func TestExecuteCommandNonzeroExit(t *testing.T) {
+	r := NewRegistry()
+	r.RegisterBuiltinTools("execute_command")
+	ctx := context.WithValue(context.Background(), AutoExecKey, true)
+	_, err := r.Execute(ctx, "execute_command", `{"command":"echo command_output && exit 7"}`)
+	if err == nil || !strings.Contains(err.Error(), "exit status 7") || !strings.Contains(err.Error(), "command_output") {
+		t.Fatalf("expected error with exit status 7 and command output, got %v", err)
+	}
+}
+
 func TestWriteFileTool(t *testing.T) {
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "sub", "test_write.txt")
