@@ -45,6 +45,8 @@ func TestParallelMCP(t *testing.T) {
 				w.Header().Set("Content-Type", "Application/JSON")
 				reply := map[string]any{"jsonrpc": "2.0", "id": request.ID}
 				switch request.Method {
+				case "server/discover":
+					reply["error"] = map[string]any{"code": -32601, "message": "Method not found"}
 				case "initialize":
 					w.Header().Set("Mcp-Session-Id", "synthetic-session")
 					reply["result"] = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{}, "serverInfo": map[string]any{"name": "synthetic", "version": "1"}}
@@ -102,7 +104,7 @@ func TestParallelMCP(t *testing.T) {
 			} else if err != nil || !strings.Contains(result, "alpha\u0085beta\u2028gamma\u2029delta") || strings.Contains(result, "/extra") {
 				t.Fatalf("result=%q, error=%v", result, err)
 			}
-			if got := strings.Join(methods, ","); got != "initialize,notifications/initialized,tools/list,tools/call,DELETE" {
+			if got := strings.Join(methods, ","); got != "server/discover,initialize,notifications/initialized,tools/list,tools/call,DELETE" {
 				t.Fatalf("requests: %s", got)
 			}
 		})
