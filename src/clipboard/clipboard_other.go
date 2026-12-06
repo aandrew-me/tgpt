@@ -4,6 +4,7 @@
 package clipboard
 
 import (
+	"context"
 	"fmt"
 
 	"golang.design/x/clipboard"
@@ -11,10 +12,10 @@ import (
 
 // CopyToClipboard copies text to the system clipboard
 func CopyToClipboard(text string) {
-	err := clipboard.Init()
-
-	if err == nil {
-		clipboard.Write(clipboard.FmtText, []byte(text))
+	if err := clipboard.Init(); err != nil {
+		return
+	}
+	if _, err := clipboard.Write(context.Background(), clipboard.FmtText, []byte(text)); err == nil {
 		fmt.Println("Copied command to clipboard")
 	}
 }
