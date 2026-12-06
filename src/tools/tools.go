@@ -1095,6 +1095,9 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 				}
 
 				relPath, _ := filepath.Rel(searchPath, p)
+				if relPath == "." {
+					return nil
+				}
 				slashRel := filepath.ToSlash(relPath)
 
 				var matched bool
