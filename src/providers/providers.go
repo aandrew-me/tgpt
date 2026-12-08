@@ -18,6 +18,7 @@ import (
 	"github.com/aandrew-me/tgpt/v2/src/providers/groq"
 	"github.com/aandrew-me/tgpt/v2/src/providers/isou"
 	"github.com/aandrew-me/tgpt/v2/src/providers/kado"
+	"github.com/aandrew-me/tgpt/v2/src/providers/kilocode"
 	"github.com/aandrew-me/tgpt/v2/src/providers/koboldai"
 	"github.com/aandrew-me/tgpt/v2/src/providers/litellm"
 	"github.com/aandrew-me/tgpt/v2/src/providers/minimax"
@@ -40,7 +41,7 @@ import (
 )
 
 var AvailableProviders = []string{
-	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "fx", "isou", "gemini", "groq", "kado", "koboldai", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "qai", "rapidmlx", "runcrate", "synap", "trustedrouter",
+	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "fx", "isou", "gemini", "groq", "kado", "kilocode", "koboldai", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "qai", "rapidmlx", "runcrate", "synap", "trustedrouter",
 }
 
 func IsValidProvider(name string) bool {
@@ -57,7 +58,7 @@ func SupportsTools(provider string) bool {
 		provider = "opencode"
 	}
 	switch provider {
-	case "anyapi", "atlascloud", "apiroute", "cheaperinference", "deepseek", "demonroute", "gemini", "groq", "kado", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "rapidmlx", "runcrate", "synap", "trustedrouter":
+	case "anyapi", "atlascloud", "apiroute", "cheaperinference", "deepseek", "demonroute", "gemini", "groq", "kado", "kilocode", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "rapidmlx", "runcrate", "synap", "trustedrouter":
 		return true
 	default:
 		return false
@@ -92,6 +93,8 @@ func GetMainText(line string, provider string, input string) string {
 		return gemini.GetMainText(line)
 	case "groq":
 		return groq.GetMainText(line)
+	case "kilocode":
+		return kilocode.GetMainText(line)
 	case "koboldai":
 		return koboldai.GetMainText(line)
 	case "litellm":
@@ -172,6 +175,8 @@ func NewRequest(input string, params structs.Params, extraOptions structs.ExtraO
 		return isou.NewRequest(input, params)
 	case "kado":
 		return kado.NewRequest(input, params)
+	case "kilocode":
+		return kilocode.NewRequest(input, params)
 	case "koboldai":
 		return koboldai.NewRequest(input, params)
 	case "litellm":
