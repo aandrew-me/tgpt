@@ -12,6 +12,7 @@
 - [Groq](https://groq.com/) (Requires a free API Key. [Many models](https://console.groq.com/docs/models))
 - [Isou](https://isou.chat/) (Free) (Deepseek-chat with SEARXNG)
 - [Kado](https://kado.so/docs) (OpenAI-compatible gateway with free, ad-supported inference on the Managed Free plan. Default model is `kado`. Set `KADO_API_KEY`. tgpt generates a UUID on first use and reuses it from `~/.config/tgpt/kado-user-id`. Set `KADO_SAFETY_IDENTIFIER` to override it with a stable pseudonymous ID. Select a different model with `--model` or `KADO_MODEL`.)
+- [Kilo Code](https://kilo.ai/) (OpenAI-compatible gateway at `https://api.kilo.ai/api/gateway`, default model `kilo-auto/free` which auto-routes to the best available free model. Free models work anonymously with 200 requests/hour per IP; set `KILOCODE_API_KEY` (or `KILO_API_KEY`) for higher limits. Supports `KILOCODE_MODEL`, `KILOCODE_URL`, and `KILOCODE_BASE_URL`)
 - [KoboldAI](https://koboldai-koboldcpp-tiefighter.hf.space/) (Free) (koboldcpp/HF_SPACE_Tiefighter-13B)
 - [LiteLLM](https://docs.litellm.ai/) (AI gateway proxy, access 100+ LLM providers via unified OpenAI-compatible API, default endpoint `http://localhost:4000/v1/chat/completions`, requires `--model` flag or `LITELLM_MODEL` env var)
 - [MiniMax](https://platform.minimaxi.com/) (Requires API key, default model `MiniMax-M2.7`)
