@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -29,24 +28,6 @@ func GetProxyURL() string {
 		proxyAddr = os.Getenv("ALL_PROXY")
 		if proxyAddr == "" {
 			proxyAddr = os.Getenv("all_proxy")
-		}
-	}
-
-	if proxyAddr == "" {
-		homeDir, _ := os.UserHomeDir()
-		proxyFiles := []string{
-			"proxy.txt",
-			filepath.Join(homeDir, ".config", "tgpt", "proxy.txt"),
-		}
-
-		for _, file := range proxyFiles {
-			if content, err := os.ReadFile(file); err == nil {
-				candidate := strings.TrimSpace(string(content))
-				if candidate != "" && !strings.HasPrefix(candidate, "#") {
-					proxyAddr = candidate
-					break
-				}
-			}
 		}
 	}
 

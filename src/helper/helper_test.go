@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/aandrew-me/tgpt/v2/src/structs"
 	"github.com/aandrew-me/tgpt/v2/src/tools"
 	http "github.com/bogdanfinn/fhttp"
+	"github.com/fatih/color"
 )
 
 // ============================================================
@@ -584,5 +586,82 @@ func TestHandleStatus400BodyGoesToStderr(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "PROVIDER-ERROR-BODY") {
 		t.Errorf("error body missing from stderr: %q", stderr.String())
+	}
+}
+
+// ============================================================
+// Tests for the help layout helpers
+// ============================================================
+
+// TestHelpPagerSkipsMoreOnWindows makes sure the help is printed inline on
+// Windows instead of being handed to more.com, which cannot scroll with the
+// arrow keys or the mouse.
+func TestHelpPagerSkipsMoreOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the more.com fallback is Windows only")
+	}
+
+	previous := color.NoColor
+	color.NoColor = false
+	t.Cleanup(func() { color.NoColor = previous })
+	t.Setenv("TGPT_PAGER", "")
+	t.Setenv("PAGER", "")
+	t.Setenv("TGPT_NO_PAGER", "")
+
+	command, input, _ := helpPager()
+	if command == nil {
+		return
+	}
+	_ = input.Close()
+	_ = command.Wait()
+	t.Fatalf("expected no automatic pager on Windows, got %q", command.Path)
+}
+
+// TestExitOnSignalIgnoresInterruptWhilePaging makes sure Ctrl+C is left to the
+// pager instead of reaching tgpt's exit path, which would leave the pager
+// orphaned on the terminal.
+func TestExitOnSignalIgnoresInterruptWhilePaging(t *testing.T) {
+	if !ExitOnSignal(os.Interrupt) {
+		t.Fatal("interrupt should exit when no pager is running")
+	}
+
+	helpPagerActive.Store(true)
+	defer helpPagerActive.Store(false)
+
+	if ExitOnSignal(os.Interrupt) {
+		t.Fatal("interrupt should be left to the pager while it runs")
+	}
+	if !ExitOnSignal(syscall.SIGTERM) {
+		t.Fatal("SIGTERM should still exit while the pager runs")
+	}
+}
+
+func TestHelpWrap(t *testing.T) {
+	lines := helpWrap("aaaaa bbbbb ccccc ddddd", 20)
+	if len(lines) != 2 || lines[0] != "aaaaa bbbbb ccccc" || lines[1] != "ddddd" {
+		t.Fatalf("unexpected wrap: %#v", lines)
+	}
+
+	// A word longer than the width is kept whole instead of being split.
+	longWord := strings.Repeat("x", 25)
+	long := helpWrap(longWord, 20)
+	if len(long) != 1 || long[0] != longWord {
+		t.Fatalf("long word was split: %#v", long)
+	}
+
+	// Widths below the minimum are raised instead of producing one word per line.
+	if lines := helpWrap("a b", 5); len(lines) != 1 || lines[0] != "a b" {
+		t.Fatalf("narrow width was not clamped: %#v", lines)
+	}
+
+	if lines := helpWrap("   ", 10); len(lines) != 1 || lines[0] != "" {
+		t.Fatalf("empty text should wrap to one empty line: %#v", lines)
+	}
+}
+
+func TestHelpBulletGlyphASCII(t *testing.T) {
+	t.Setenv("TGPT_ASCII", "1")
+	if glyph := helpBulletGlyph(); glyph != "-" {
+		t.Fatalf("expected ASCII bullet, got %q", glyph)
 	}
 }
