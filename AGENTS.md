@@ -11,7 +11,7 @@
 - `src/providers/`: LLM backend implementations.
   - `providers.go`: Central router (`AvailableProviders`, `NewRequest`). Dispatches requests to individual subpackages (`openai`, `gemini`, `deepseek`, `pollinations`, `opencode`, etc.).
   - Each provider package implements a request function returning `(*http.Response, error)`.
-- `src/imagegen/`: Image generation backends (`aihorde`, `anyapi`, `magicstudio`, `pollinations`).
+- `src/imagegen/`: Image generation backends (`aihorde`, `anyapi`, `pollinations`).
 - `src/client/`: HTTP client setup utilizing `bogdanfinn/tls-client` and `bogdanfinn/fhttp` for browser fingerprint emulation and proxy support.
 - `src/tools/`: Built-in local tool execution (e.g. bash commands, file operations) and function calling.
 - `src/mcp/`: Model Context Protocol client implementation (`mark3labs/mcp-go`).
