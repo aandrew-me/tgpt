@@ -1422,6 +1422,9 @@ var providerCategories = []providerCategory{
 			{Name: "openai", Description: []string{
 				"Needs API key to work and supports various models. Recognizes OPENAI_API_KEY, CEREBRAS_API_KEY and OPENAI_MODEL env vars. Supports custom urls with --url",
 			}},
+			{Name: "straitly", Description: []string{
+				"OpenAI-compatible Straitly gateway for Claude, GPT, Gemini, Grok, DeepSeek, Qwen and other models. Recognizes STRAITLY_API_KEY, STRAITLY_MODEL, STRAITLY_URL and STRAITLY_BASE_URL env vars. Default model: deepseek/deepseek-v4-1-flash-1017. Model list: https://api.straitly.ai/v1/models. Docs: https://straitly.ai/docs/quickstart",
+			}},
 		},
 	},
 }

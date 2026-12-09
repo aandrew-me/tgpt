@@ -34,6 +34,7 @@ import (
 	"github.com/aandrew-me/tgpt/v2/src/providers/qai"
 	"github.com/aandrew-me/tgpt/v2/src/providers/rapidmlx"
 	"github.com/aandrew-me/tgpt/v2/src/providers/runcrate"
+	"github.com/aandrew-me/tgpt/v2/src/providers/straitly"
 	"github.com/aandrew-me/tgpt/v2/src/providers/synap"
 	"github.com/aandrew-me/tgpt/v2/src/providers/trustedrouter"
 	"github.com/aandrew-me/tgpt/v2/src/structs"
@@ -41,7 +42,7 @@ import (
 )
 
 var AvailableProviders = []string{
-	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "fx", "isou", "gemini", "groq", "kado", "kilocode", "koboldai", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "qai", "rapidmlx", "runcrate", "synap", "trustedrouter",
+	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "fx", "isou", "gemini", "groq", "kado", "kilocode", "koboldai", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "qai", "rapidmlx", "runcrate", "straitly", "synap", "trustedrouter",
 }
 
 func IsValidProvider(name string) bool {
@@ -58,7 +59,7 @@ func SupportsTools(provider string) bool {
 		provider = "opencode"
 	}
 	switch provider {
-	case "anyapi", "atlascloud", "apiroute", "cheaperinference", "deepseek", "demonroute", "gemini", "groq", "kado", "kilocode", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "rapidmlx", "runcrate", "synap", "trustedrouter":
+	case "anyapi", "atlascloud", "apiroute", "cheaperinference", "deepseek", "demonroute", "gemini", "groq", "kado", "kilocode", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "rapidmlx", "runcrate", "straitly", "synap", "trustedrouter":
 		return true
 	default:
 		return false
@@ -127,6 +128,8 @@ func GetMainText(line string, provider string, input string) string {
 		return rapidmlx.GetMainText(line)
 	case "runcrate":
 		return runcrate.GetMainText(line)
+	case "straitly":
+		return straitly.GetMainText(line)
 	case "synap":
 		return synap.GetMainText(line)
 	case "trustedrouter":
@@ -209,6 +212,8 @@ func NewRequest(input string, params structs.Params, extraOptions structs.ExtraO
 		return rapidmlx.NewRequest(input, params)
 	case "runcrate":
 		return runcrate.NewRequest(input, params)
+	case "straitly":
+		return straitly.NewRequest(input, params)
 	case "synap":
 		return synap.NewRequest(input, params)
 	case "trustedrouter":
