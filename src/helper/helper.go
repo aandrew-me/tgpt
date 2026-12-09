@@ -2,6 +2,7 @@ package helper
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -59,6 +61,7 @@ type versionResponse struct {
 var (
 	bold       = color.New(color.Bold)
 	boldBlue   = color.New(color.Bold, color.FgBlue)
+	boldCyan   = color.New(color.Bold, color.FgCyan)
 	boldViolet = color.New(color.Bold, color.FgMagenta)
 	codeText   = color.New(color.FgGreen, color.Bold)
 )
@@ -1284,255 +1287,781 @@ func providersForRotation(params structs.Params) []string {
 	return deduped
 }
 
-func ShowHelpMessage() {
-	boldBlue.Println(`Usage: tgpt [Flags] [Prompt]`)
+type providerHelp struct {
+	Name        string
+	Description []string
+}
 
-	boldBlue.Println("\nFlags:")
-	fmt.Printf("%-50v Generate and Execute shell commands. \n", "-s, --shell")
-	fmt.Printf("%-50v Generate Code.\n", "-c, --code")
-	fmt.Printf("%-50v Gives response back without loading animation and extra text\n", "-q, --quiet")
-	fmt.Printf("%-50v Gives response back as a whole text instead of streaming it\n", "-w, --whole")
-	fmt.Printf("%-50v Generate images from text\n", "-img, --image")
-	fmt.Printf("%-50v Set Provider. Detailed information has been provided below. (Env: AI_PROVIDER for chat and IMG_PROVIDER for image gen.)\n", "--provider")
-	fmt.Printf("%-50v Find information using web search \n", "-f, --find")
-	fmt.Printf("%-50v Search provider for web search: exa (default), google, serpingapi, serply, keenable, sofya, parallel, specstream or searchapi (Env: SEARCH_PROVIDER).\n%-50v Exa works without api key with rate limits and supports EXA_API_KEY env variable.\n%-50v keenable works without api key with rate limits and supports KEENABLE_API_KEY env variable.\n%-50v google requires TGPT_GOOGLE_API_KEY and TGPT_GOOGLE_SEARCH_ENGINE_ID env variables.\n%-50v serpingapi requires SERPINGAPI_API_KEY env variable (free tier available).\n%-50v serply requires SERPLY_API_KEY env variable (free tier available).\n%-50v sofya requires SOFYA_API_KEY env variable.\n%-50v specstream requires SPECSTREAM_API_KEY env variable.\n%-50v searchapi requires SEARCHAPI_API_KEY env variable (free tier available).\n%-50s Check SEARCH_SETUP.md for google, serpingapi and serply: https://github.com/aandrew-me/tgpt/blob/main/SEARCH_SETUP.md\n", "--search-provider", "", "", "", "", "", "", "", "", "")
-	fmt.Printf("%-50v Enable built-in tool calling (all or comma-separated list: %s)\n", "-t, --tools [tools]", strings.Join(tools.AllBuiltinTools, ", "))
-	fmt.Printf("%-50v parallel uses anonymous Search MCP with source excerpts; no API key or is-fast required.\n", "")
-	fmt.Printf("%-50v Enable MCP (Model Context Protocol) and auto-detect configuration file\n", "--mcp")
-	fmt.Printf("%-50v Path to MCP server configuration JSON file (Env: MCP_CONFIG). See 'Tool calling & MCP' section below.\n", "--mcp-config")
-	fmt.Printf("%-50v Command to run a stdio MCP server directly, e.g. --mcp-server \"npx -y some-mcp-server\"\n", "--mcp-server")
-	fmt.Printf("%-50v Interactively configure and test a new MCP server in mcp_config.json\n", "--mcp-add")
-	fmt.Printf("%-50v Interactively remove an existing MCP server from mcp_config.json\n", "--mcp-remove")
+type providerCategory struct {
+	Title     string
+	Note      string
+	Providers []providerHelp
+}
 
-	boldBlue.Println("\nSome additional options can be set. However not all options are supported by all providers. Not supported options will just be ignored.")
-	fmt.Printf("%-50v Set Model\n", "--model")
-	fmt.Printf("%-50v Set API Key. (Env: <PROVIDER>_API_KEY, then AI_API_KEY as a fallback)\n", "--key")
-	fmt.Printf("%-50v Set API endpoint url. You need to provide the full URL. Supported by openai, opencode, openrouter, ollama, litellm, groq, gemini, deepseek, kado, kilocode, omniroute, rapidmlx, atlascloud, apiroute, cheaperinference, demonroute, runcrate, synap, obscurifyai, trustedrouter, morse\n", "--url")
-	fmt.Printf("%-50v Set filepath to log conversation to (For interactive modes)\n", "--log")
-	fmt.Printf("%-50v Start or resume a named interactive session\n", "--session")
-	fmt.Printf("%-50v Resume the latest interactive session\n", "-r, --resume")
-	fmt.Printf("%-50v List saved interactive sessions\n", "--list-sessions")
-	fmt.Printf("%-50v Delete a saved interactive session\n", "--delete-session")
-	fmt.Printf("%-50v Set preprompt\n", "--preprompt")
-	fmt.Printf("%-50v Comma-separated fallback providers (Env: AI_ROTATE_PROVIDERS)\n", "--rotate")
-	fmt.Printf("%-50v Execute shell command without confirmation\n", "-y")
+// providerCategories groups chat providers by how they are billed. The order
+// here is the order used in the help output. A provider must only appear in
+// one category.
+var providerCategories = []providerCategory{
+	{
+		Title: "Free providers",
+		Note:  "no API key needed",
+		Providers: []providerHelp{
+			{Name: "opencode", Description: []string{
+				"Free provider using opencode.ai/zen API. Uses deepseek-v4-flash-free model by default. API key defaults to 'public'. Recognizes OPENCODE_API_KEY, OPENCODE_MODEL and OPENCODE_URL env vars. Available models: https://opencode.ai/docs/zen/#endpoints",
+			}},
+			{Name: "aihorde", Description: []string{
+				"A free, community-powered generation service: volunteers share spare computer power so anyone can generate images and text. Supports AIHORDE_MODEL and AIHORDE_API_KEY env variables. Site: https://aihorde.net/",
+			}},
+			{Name: "aitopia", Description: []string{
+				"Free provider, uses gpt-4o-mini model.",
+			}},
+			{Name: "fx", Description: []string{
+				"Free provider using fx.sh gateway. Default model: zai/glm-5.2. Site: https://fx.sh/",
+			}},
+			{Name: "isou", Description: []string{
+				"Free provider with web search. Site: https://isou.chat/",
+			}},
+			{Name: "kilocode", Description: []string{
+				"OpenAI-compatible Kilo Code gateway. Default model is kilo-auto/free, an auto router that picks the best available free model. Free models work anonymously with rate limits; set KILOCODE_API_KEY for higher limits. Recognizes KILOCODE_API_KEY, KILO_API_KEY, KILOCODE_MODEL, KILOCODE_URL and KILOCODE_BASE_URL env vars. Docs: https://kilo.ai/docs",
+			}},
+			{Name: "koboldai", Description: []string{
+				"Uses koboldcpp/HF_SPACE_Tiefighter-13B only, answers from novels",
+			}},
+			{Name: "litellm", Description: []string{
+				"Open-source proxy/gateway you run yourself (default http://localhost:4000/v1/chat/completions). No key is needed for the proxy itself; the upstream model provider may still charge. Requires --model flag or LITELLM_MODEL env var. Recognizes LITELLM_API_KEY, LITELLM_MODEL, LITELLM_URL env vars and custom URLs via --url.",
+			}},
+			{Name: "ollama", Description: []string{
+				"Needs to be run locally. Supports many models.",
+			}},
+			{Name: "omniroute", Description: []string{
+				"OpenAI compatible provider. Default base URL: http://localhost:20128/v1. Default model: auto (supports auto/coding, auto/fast, auto/cheap). Recognizes OMNIROUTE_API_KEY, OMNIROUTE_MODEL, OMNIROUTE_URL, OMNIROUTE_BASE_URL env vars.",
+			}},
+			{Name: "pollinations", Description: []string{
+				"Works without an API key. Recognizes POLLINATIONS_API_KEY and POLLINATIONS_MODEL env vars. Free API key: https://enter.pollinations.ai/",
+			}},
+			{Name: "powerbrain", Description: []string{
+				"Free provider using powerbrainai.com API. Uses gpt-5 model by default. No API key required.",
+			}},
+			{Name: "qai", Description: []string{
+				"Free provider using Question.AI. No API key required.",
+			}},
+			{Name: "rapidmlx", Description: []string{
+				"OpenAI-compatible RapidMLX server. Runs locally by default at http://localhost:8000/v1/chat/completions and needs no API key; set RAPID_MLX_API_KEY for remote servers. Recognizes RAPID_MLX_API_KEY, RAPID_MLX_MODEL, RAPID_MLX_URL and RAPID_MLX_BASE_URL env vars. Default model: default.",
+			}},
+		},
+	},
+	{
+		Title: "Free-tier providers",
+		Note:  "API key required, free tier available",
+		Providers: []providerHelp{
+			{Name: "anyapi", Description: []string{
+				"Multi-model API with 100k free anytokens per day. Recognizes ANYAPI_API_KEY and ANYAPI_MODEL env vars. Default model: openai/gpt-4o-mini. Supports chat and image generation. Docs: https://docs.anyapi.ai/",
+			}},
+			{Name: "deepseek-web", Description: []string{
+				"Web-based DeepSeek provider using chat.deepseek.com. Requires userToken (via DEEPSEEK_WEB_TOKEN env var or --key) and a JS runtime (node, bun, or deno) in PATH for solving Proof-of-Work.",
+				"How to get userToken:",
+				"  1. Log in to https://chat.deepseek.com in your browser.",
+				"  2. Open Developer Tools (F12) -> Application -> Local Storage -> https://chat.deepseek.com.",
+				"  3. Find the key 'userToken' and copy its value (either the inner 'value' string or full JSON).",
+				"Supports DEEPSEEK_WEB_THINKING=true (for deep thinking) and DEEPSEEK_WEB_SEARCH=true (for web search).",
+			}},
+			{Name: "gemini", Description: []string{
+				"Requires a free API key. Recognizes GEMINI_API_KEY and GEMINI_MODEL env vars. https://aistudio.google.com/apikey",
+			}},
+			{Name: "groq", Description: []string{
+				"Requires a free API key. Recognizes GROQ_API_KEY and GROQ_MODEL env vars. Models: https://console.groq.com/docs/models",
+			}},
+			{Name: "kado", Description: []string{
+				"OpenAI-compatible gateway with free, ad-supported inference on the Managed Free plan. Default model is kado. Set KADO_API_KEY. A local user ID is generated automatically and can be overridden with KADO_SAFETY_IDENTIFIER. Supports KADO_MODEL. https://kado.so/docs",
+			}},
+			{Name: "ollamacloud", Description: []string{
+				"Uses Ollama Cloud API. Recognizes OLLAMA_API_KEY and OLLAMA_MODEL env vars. Default model: gpt-oss:120b",
+			}},
+			{Name: "openrouter", Description: []string{
+				"OpenAI-compatible OpenRouter API. Default model: openrouter/free. Recognizes OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_URL and OPENROUTER_BASE_URL env vars. Docs: https://openrouter.ai/",
+			}},
+			{Name: "runcrate", Description: []string{
+				"OpenAI-compatible Runcrate API for open models. Free tier: a weekly free allowance on DeepSeek V4.1 Flash, GLM 5.3 Flash, GLM 5.3, gpt-oss 120B and Qwen3.8 Flash with a GitHub-linked account (Google sign-ups need a card on file). The allowance resets every Monday; when it runs out, requests stop until it resets unless prepaid extra usage is enabled. Recognizes RUNCRATE_API_KEY, RUNCRATE_MODEL, RUNCRATE_URL and RUNCRATE_BASE_URL env vars. Default model: deepseek-ai/DeepSeek-V4.1-Flash. Site: https://www.runcrate.ai/?utm_source=tgpt&utm_medium=directory&utm_campaign=gpu_pricing",
+			}},
+			{Name: "synap", Description: []string{
+				"OpenAI-compatible Synap API (pay-per-token access to open-weight models). Free to start: sign in with Google and try every model without a card, with daily limits on Synap-hosted models. Prepaid credits or a monthly plan beyond that. Recognizes SYNAP_API_KEY, SYNAP_MODEL, SYNAP_URL and SYNAP_BASE_URL env vars. Default model: qwen3-coder-30b. Site: https://synap402.com/",
+			}},
+			{Name: "trustedrouter", Description: []string{
+				"OpenAI-compatible TrustedRouter gateway. Free tier: up to 1 million free tokens without a card, then prepaid credits at provider cost + 5.5%. Recognizes TRUSTEDROUTER_API_KEY, TRUSTEDROUTER_MODEL, TRUSTEDROUTER_URL and TRUSTEDROUTER_BASE_URL env vars. Default model: deepseek/deepseek-v4-flash. Model list: https://api.trustedrouter.com/v1/models. Docs: https://trustedrouter.com/docs",
+			}},
+		},
+	},
+	{
+		Title: "Paid providers",
+		Note:  "API key and billing required",
+		Providers: []providerHelp{
+			{Name: "apiroute", Description: []string{
+				"OpenAI-compatible API Route gateway. Recognizes API_ROUTE_API_KEY, API_ROUTE_MODEL, API_ROUTE_URL and API_ROUTE_BASE_URL env vars. Default model: gpt-5.5. Site: https://www.api-route.com/",
+			}},
+			{Name: "atlascloud", Description: []string{
+				"OpenAI-compatible Atlas Cloud API. Recognizes ATLASCLOUD_API_KEY, ATLASCLOUD_MODEL, ATLASCLOUD_URL and ATLASCLOUD_BASE_URL env vars. Default model: qwen/qwen3.8-max. Docs: https://www.atlascloud.ai/",
+			}},
+			{Name: "cheaperinference", Description: []string{
+				"OpenAI-compatible Cheaper Inference gateway. Recognizes CHEAPERINFERENCE_API_KEY, CHEAPERINFERENCE_MODEL, CHEAPERINFERENCE_URL and CHEAPERINFERENCE_BASE_URL env vars. Default model: gpt-5.6-luna. Docs: https://cheaperinference.com/docs",
+			}},
+			{Name: "deepseek", Description: []string{
+				"Uses DeepSeek-V4-Flash model by default. Requires API key. Recognizes DEEPSEEK_API_KEY and DEEPSEEK_MODEL env vars. Docs: https://api-docs.deepseek.com/",
+			}},
+			{Name: "demonroute", Description: []string{
+				"OpenAI-compatible DemonRoute API. Recognizes DEMONROUTE_API_KEY, DEMONROUTE_MODEL, DEMONROUTE_URL and DEMONROUTE_BASE_URL env vars. Default model: dr/mythomax-l2-13b. Site: https://demonroute.com",
+			}},
+			{Name: "minimax", Description: []string{
+				"Requires API key. Uses MiniMax-M2.7 model by default. Recognizes MINIMAX_API_KEY and MINIMAX_MODEL env vars. https://platform.minimaxi.com",
+			}},
+			{Name: "morse", Description: []string{
+				"OpenAI-compatible Morse API (private, with uncensored and standard open-weight models). Recognizes MORSE_API_KEY, MORSE_MODEL, MORSE_URL and MORSE_BASE_URL env vars. Default model: z-ai/glm-5.3-flash-uncensored. Model list: https://inference.trymorse.ai/v1/models. Docs: https://trymorse.ai/inference/docs",
+			}},
+			{Name: "obscurifyai", Description: []string{
+				"OpenAI-compatible Obscurify.ai API. Recognizes OBSCURIFY_API_KEY, OBSCURIFY_MODEL, OBSCURIFY_URL and OBSCURIFY_BASE_URL env vars. Default model: deepseek/deepseek-v4-flash. Docs: https://obscurify.ai/api-docs",
+			}},
+			{Name: "openai", Description: []string{
+				"Needs API key to work and supports various models. Recognizes OPENAI_API_KEY, CEREBRAS_API_KEY and OPENAI_MODEL env vars. Supports custom urls with --url",
+			}},
+		},
+	},
+}
 
-	boldBlue.Println("\nOptions supported for image generation (with -image flag)")
-	fmt.Printf("%-50v Output image filename (Supported by pollinations)\n", "--out")
-	fmt.Printf("%-50v Output image height (Supported by pollinations)\n", "--height")
-	fmt.Printf("%-50v Output image width (Supported by pollinations)\n", "--width")
+const (
+	helpFallbackWidth = 100
+	helpWidthCap      = 120
+	helpMinWidth      = 60
+)
 
-	boldBlue.Println("\nOptions:")
-	fmt.Printf("%-50v Print version \n", "-v, --version")
-	fmt.Printf("%-50v Print help message \n", "-h, --help")
-	fmt.Printf("%-50v Start normal interactive mode \n", "-i, --interactive")
-	fmt.Printf("%-50v Start multi-line interactive mode \n", "-m, --multiline")
-	fmt.Printf("%-50v Start interactive shell mode. (Doesn't work with all providers) \n", "-is, --interactive-shell")
-	fmt.Printf("%-50v Interactive find mode with web search \n", "-if, --interactive-find")
-	fmt.Printf("%-50v Start interactive shell mode with aliases and functions \n", "-ia, --interactive-alias")
-	fmt.Printf("%-50v See changelog of latest version \n", "-cl, --changelog")
+// helpWidth returns the width used to wrap help text: the terminal window when
+// it can be measured, then COLUMNS, then a fixed default. Very wide terminals
+// are capped so lines stay readable.
+func helpWidth() int {
+	if size, err := ts.GetSize(); err == nil {
+		if columns := size.Col(); columns >= helpMinWidth {
+			return min(columns, helpWidthCap)
+		}
+	}
+	if value := os.Getenv("COLUMNS"); value != "" {
+		if columns, err := strconv.Atoi(value); err == nil && columns >= helpMinWidth {
+			return min(columns, helpWidthCap)
+		}
+	}
+	return helpFallbackWidth
+}
 
+// helpBulletGlyph returns the bullet used for secondary help notes. It falls
+// back to an ASCII hyphen when the output is not known to be UTF-8, when TERM
+// is dumb, or when TGPT_ASCII is set.
+func helpBulletGlyph() string {
+	if os.Getenv("TGPT_ASCII") != "" || os.Getenv("TERM") == "dumb" {
+		return "-"
+	}
+	if runtime.GOOS == "windows" {
+		// Go writes console output as UTF-16, so the bullet always renders.
+		return "•"
+	}
+	locale := strings.ToLower(os.Getenv("LC_ALL") + os.Getenv("LC_CTYPE") + os.Getenv("LANG"))
+	if !strings.Contains(locale, "utf") {
+		return "-"
+	}
+	return "•"
+}
+
+// printHelpHeading prints a colored sub-heading, wrapping text that is longer
+// than the available width.
+func printHelpHeading(w io.Writer, indent int, text string) {
+	padding := strings.Repeat(" ", indent)
+	for index, line := range helpWrap(text, helpWidth()-indent) {
+		if index == 0 {
+			boldCyan.Fprintf(w, "\n%s%s\n", padding, line)
+			continue
+		}
+		boldCyan.Fprintf(w, "%s%s\n", strings.Repeat(" ", indent+2), line)
+	}
+}
+
+// printHelpField prints an indented bullet whose description aligns on a
+// shared column.
+func printHelpField(w io.Writer, indent, column int, label, text string) {
+	padding := strings.Repeat(" ", indent)
+	descriptionIndent := indent + column
+	for index, line := range helpWrap(text, helpWidth()-descriptionIndent) {
+		if index == 0 {
+			fmt.Fprintf(w, "%s%s %-*s%s\n", padding, helpBulletGlyph(), column-2, label, line)
+			continue
+		}
+		fmt.Fprintf(w, "%s%s\n", strings.Repeat(" ", descriptionIndent), line)
+	}
+}
+
+// helpWrap breaks text into lines of at most width characters. A word longer
+// than width is kept on its own line instead of being split.
+func helpWrap(text string, width int) []string {
+	if width < 20 {
+		width = 20
+	}
+	lines := make([]string, 0, 2)
+	current := ""
+	for _, word := range strings.Fields(text) {
+		switch {
+		case current == "":
+			current = word
+		case len(current)+1+len(word) <= width:
+			current += " " + word
+		default:
+			lines = append(lines, current)
+			current = word
+		}
+	}
+	if current != "" {
+		lines = append(lines, current)
+	}
+	if len(lines) == 0 {
+		lines = append(lines, "")
+	}
+	return lines
+}
+
+// printHelpText prints text wrapped to the terminal width with a fixed indent.
+func printHelpText(w io.Writer, text string, indent int) {
+	padding := strings.Repeat(" ", indent)
+	for _, line := range helpWrap(text, helpWidth()-indent) {
+		fmt.Fprintf(w, "%s%s\n", padding, line)
+	}
+}
+
+// printHelpOption prints a flag/description row aligned on a shared column and
+// wraps the description under itself.
+func printHelpOption(w io.Writer, indent, column int, flag, description string) {
+	descriptionIndent := indent + column + 2
+	padding := strings.Repeat(" ", indent)
+	for index, line := range helpWrap(description, helpWidth()-descriptionIndent) {
+		if index == 0 {
+			fmt.Fprintf(w, "%s%-*s  %s\n", padding, column, flag, line)
+			continue
+		}
+		fmt.Fprintf(w, "%s%s\n", strings.Repeat(" ", descriptionIndent), line)
+	}
+}
+
+// printHelpBullet prints a secondary note aligned with the descriptions of the
+// option it belongs to.
+func printHelpBullet(w io.Writer, indent, column int, text string) {
+	padding := strings.Repeat(" ", indent+column+2)
+	descriptionIndent := indent + column + 4
+	for index, line := range helpWrap(text, helpWidth()-descriptionIndent) {
+		if index == 0 {
+			fmt.Fprintf(w, "%s%s %s\n", padding, helpBulletGlyph(), line)
+			continue
+		}
+		fmt.Fprintf(w, "%s%s\n", strings.Repeat(" ", descriptionIndent), line)
+	}
+}
+
+// printHelpCode prints a code or configuration line indented under its heading.
+func printHelpCode(w io.Writer, line string) {
+	codeText.Fprintf(w, "  %s\n", line)
+}
+
+// printHelpExample prints a command, indenting wrapped lines so a continuation
+// is not mistaken for a new command.
+func printHelpExample(w io.Writer, command string) {
+	for index, line := range helpWrap(command, helpWidth()-4) {
+		if index == 0 {
+			fmt.Fprintf(w, "  %s\n", line)
+			continue
+		}
+		fmt.Fprintf(w, "    %s\n", line)
+	}
+}
+
+type helpOption struct {
+	flag        string
+	description string
+}
+
+type helpGroup struct {
+	title   string
+	options []helpOption
+}
+
+// helpFlagGroups is the flag reference, grouped by what the flags are for.
+var helpFlagGroups = []helpGroup{
+	{
+		title: "Generation",
+		options: []helpOption{
+			{"-s, --shell", "Generate and execute shell commands."},
+			{"-c, --code", "Generate code."},
+			{"-q, --quiet", "Response without the loading animation and extra text."},
+			{"-w, --whole", "Response as a whole text instead of streaming it."},
+			{"-img, --image", "Generate images from text."},
+			{"-y", "Execute the generated shell command without confirmation."},
+		},
+	},
+	{
+		title: "Provider and request",
+		options: []helpOption{
+			{"--provider <name>", "Set the provider (Env: AI_PROVIDER). See Providers below."},
+			{"--model <model>", "Set the model."},
+			{"--key <key>", "Set the API key (Env: <PROVIDER>_API_KEY, then AI_API_KEY)."},
+			{"--url <url>", "Set the full API endpoint URL. Supported by OpenAI-compatible providers."},
+			{"--rotate <providers>", "Comma-separated fallback providers (Env: AI_ROTATE_PROVIDERS)."},
+			{"--temperature <value>", "Set the sampling temperature."},
+			{"--top_p <value>", "Set the sampling top_p value."},
+		},
+	},
+	{
+		title: "Web search",
+		options: []helpOption{
+			{"-f, --find", "Find information using web search."},
+			{"--search-provider <name>", "Search provider (Env: SEARCH_PROVIDER)."},
+		},
+	},
+	{
+		title: "Tools and MCP",
+		options: []helpOption{
+			{"-t, --tools [tools]", "Enable built-in tool calling: all or a comma-separated list. See 'tgpt --help all'."},
+			{"--mcp", "Enable MCP and auto-detect the configuration file."},
+			{"--mcp-config <file>", "Path to an MCP configuration JSON file (Env: MCP_CONFIG)."},
+			{"--mcp-server <command>", "Run a single stdio MCP server directly."},
+			{"--mcp-add", "Interactively add a server to mcp_config.json."},
+			{"--mcp-remove", "Interactively remove a server from mcp_config.json."},
+		},
+	},
+	{
+		title: "Sessions and prompt",
+		options: []helpOption{
+			{"--session <name>", "Start or resume a named interactive session."},
+			{"-r, --resume", "Resume the latest interactive session."},
+			{"--list-sessions", "List saved interactive sessions."},
+			{"--delete-session", "Delete a saved interactive session."},
+			{"--log <file>", "Log the conversation to a file (interactive modes)."},
+			{"--preprompt <text>", "Set a preprompt."},
+		},
+	},
+}
+
+var helpSearchNotes = []string{
+	"Exa works without an API key with rate limits and supports the EXA_API_KEY env variable.",
+	"Keenable works without an API key with rate limits and supports the KEENABLE_API_KEY env variable.",
+	"Google requires TGPT_GOOGLE_API_KEY and TGPT_GOOGLE_SEARCH_ENGINE_ID env variables.",
+	"Serpingapi requires SERPINGAPI_API_KEY env variable (free tier available).",
+	"Serply requires SERPLY_API_KEY env variable (free tier available).",
+	"Sofya requires SOFYA_API_KEY env variable.",
+	"Specstream requires SPECSTREAM_API_KEY env variable.",
+	"Searchapi requires SEARCHAPI_API_KEY env variable (free tier available).",
+	"Parallel uses anonymous Search MCP with source excerpts; no API key or is-fast required.",
+	"See SEARCH_SETUP.md for google, serpingapi and serply: https://github.com/aandrew-me/tgpt/blob/main/SEARCH_SETUP.md",
+}
+
+var helpImageOptions = []helpOption{
+	{"--out <file>", "Output image filename."},
+	{"--height <px>", "Output image height (aihorde and pollinations)."},
+	{"--width <px>", "Output image width (aihorde and pollinations)."},
+}
+
+var helpEnvOptions = []helpOption{
+	{"AI_PROVIDER", "Chat provider, same as --provider."},
+	{"IMG_PROVIDER", "Image provider, same as --provider with -img."},
+	{"AI_API_KEY", "API key fallback for every provider."},
+	{"<PROVIDER>_API_KEY", "Provider-specific key, e.g. OPENAI_API_KEY."},
+	{"<PROVIDER>_MODEL", "Provider-specific model, e.g. OPENCODE_MODEL."},
+	{"AI_ROTATE_PROVIDERS", "Fallback providers, same as --rotate."},
+	{"SEARCH_PROVIDER", "Web search provider, same as --search-provider."},
+	{"MCP_CONFIG", "MCP configuration file, same as --mcp-config."},
+	{"HTTP_PROXY", "Proxy URL for all requests (HTTPS_PROXY and ALL_PROXY also work)."},
+	{"TGPT_TEMPERATURE", "Sampling temperature, same as --temperature."},
+	{"COLUMNS", "Width used to wrap this help."},
+	{"TGPT_PAGER / PAGER", "Pager for this help (default: less on Unix, none on Windows)."},
+	{"TGPT_NO_PAGER", "Set to any value to disable paging."},
+	{"TGPT_ASCII", "Set to any value to use ASCII-only help output."},
+}
+
+var helpQuickStart = []helpOption{
+	{`tgpt "explain this error"`, "Ask a question"},
+	{`tgpt -s "list files over 100MB"`, "Generate and run a shell command"},
+	{`tgpt -c "parse JSON in Go"`, "Generate code only"},
+	{`tgpt --img "a red fox"`, "Generate an image"},
+	{`tgpt --provider groq "hi"`, "Use a specific provider"},
+}
+
+var helpTools = []helpOption{
+	{"web_search_exa", "Search the web using Exa (supports EXA_API_KEY env var)"},
+	{"web_search_firecrawl", "Search the web using Firecrawl (supports FIRECRAWL_API_KEY env var)"},
+	{"web_search_keenable", "Search the web using Keenable (works without a key; supports KEENABLE_API_KEY env var)"},
+	{"web_search_parallel", "Search the web using Parallel (anonymous Search MCP; no API key)"},
+	{"web_search_sofya", "Search the web using Sofya (requires SOFYA_API_KEY env var)"},
+	{"web_search_specstream", "Search the web using SpecStream (requires SPECSTREAM_API_KEY env var)"},
+	{"web_search_searchapi", "Search the web using SearchApi (requires SEARCHAPI_API_KEY env var)"},
+	{"read_directory", "List the contents of a directory"},
+	{"read_file", "Read content from a text file"},
+	{"execute_command", "Execute a shell command"},
+	{"web_fetch", "Fetch the contents of a webpage or URL"},
+	{"write_file", "Write content to a file"},
+	{"edit_file", "Edit a file by replacing old_content with new_content"},
+	{"grep", "Search file contents using regular expressions"},
+	{"glob", "Find files and directories matching a glob pattern"},
+}
+
+var helpImageProviders = []helpOption{
+	{"magicstudio", "Free provider, very fast."},
+	{"anyapi", "Requires API key via ANYAPI_API_KEY env var or --key. Supports many models including google/gemini-2.5-flash-image."},
+	{"pollinations", "Supported models: flux, turbo."},
+}
+
+var helpMCPConfigExample = []string{
+	`{`,
+	`  "mcpServers": {`,
+	`    "filesystem": {`,
+	`      "command": "npx",`,
+	`      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/dir"],`,
+	`      "env": ["LOG_LEVEL=info"]`,
+	`    },`,
+	`    "firecrawl": {`,
+	`      "url": "https://mcp.firecrawl.dev/v2/mcp",`,
+	`      "headers": {`,
+	`        "Authorization": "Bearer YOUR_FIRECRAWL_API_KEY"`,
+	`      }`,
+	`    }`,
+	`  }`,
+	`}`,
+}
+
+var helpMCPExamples = []string{
+	"tgpt --mcp-add # Interactively configure a new MCP server",
+	"tgpt --mcp-remove # Interactively remove an MCP server",
+	`tgpt -t "What files are in the current directory?"`,
+	`tgpt -t web_search_exa,read_file "Search and read specified file"`,
+	`tgpt --mcp "Use MCP tools from auto-detected mcp_config.json"`,
+	`tgpt --mcp-server "npx -y @modelcontextprotocol/server-filesystem /path/to/dir" "List the files in /path/to/dir"`,
+	`tgpt --mcp-config mcp_config.json "Use the filesystem tool to read README.md"`,
+	`tgpt -t --mcp-config mcp_config.json "Use both built-in tools and MCP tools"`,
+}
+
+var helpConfigExample = []string{
+	"EXA_API_KEY=sk_xxxxx",
+	"FIRECRAWL_API_KEY=fc_xxxxx",
+	"POLLINATIONS_API_KEY=sk_xxxxx",
+	"ANYAPI_API_KEY=sk_xxxxxxxx",
+	"GROQ_API_KEY=gsk_xxxx",
+	"HTTP_PROXY=http://localhost:8080",
+	"AI_PROVIDER=groq",
+	"OPENCODE_MODEL=mimo-v2.5-free",
+	"AI_ROTATE_PROVIDERS=deepseek,groq,anyapi,opencode",
+}
+
+var helpExamples = []string{
+	`tgpt "What is internet?"`,
+	`tgpt -m`,
+	`tgpt -s "How to update my system?"`,
+	`tgpt -c "Write a function in Go that reverses a string"`,
+	`tgpt --provider deepseek "What is 1+1"`,
+	`tgpt --provider deepseek-web --key "YOUR_USER_TOKEN" "What is 1+1"`,
+	`tgpt --img "cat"`,
+	`tgpt --img --out ~/my-cat.jpg --height 256 --width 256 "cat"`,
+	`tgpt --provider openai --key "sk-xxxx" --model "gpt-5.6" "What is 1+1"`,
+	`cat install.sh | tgpt "Explain the code"`,
+}
+
+func helpOtherOptions() []helpOption {
+	options := []helpOption{
+		{"-v, --version", "Print version."},
+		{"-h, --help [section]", "Print this help. Section: providers or all."},
+		{"-i, --interactive", "Start normal interactive mode."},
+		{"-m, --multiline", "Start multi-line interactive mode."},
+		{"-is, --interactive-shell", "Start interactive shell mode. (Not supported by all providers)"},
+		{"-if, --interactive-find", "Interactive find mode with web search."},
+		{"-ia, --interactive-alias", "Interactive shell mode with aliases and functions."},
+		{"-cl, --changelog", "See the changelog of the latest version."},
+		{"-vb, --verbose", "Enable verbose output for debugging."},
+		{"--config <file>", "Path to the configuration file."},
+	}
 	if runtime.GOOS != "windows" {
-		fmt.Printf("%-50v Update program \n", "-u, --update")
+		options = append(options, helpOption{"-u, --update", "Update the program."})
+	}
+	return options
+}
+
+// helpColumn returns the widest flag in the given option groups.
+func helpColumn(groups ...[]helpOption) int {
+	column := 0
+	for _, group := range groups {
+		for _, option := range group {
+			if len(option.flag) > column {
+				column = len(option.flag)
+			}
+		}
+	}
+	return column
+}
+
+func printHelpOptions(w io.Writer, indent, column int, options []helpOption) {
+	for _, option := range options {
+		printHelpOption(w, indent, column, option.flag, option.description)
+	}
+}
+
+func printHelpRows(w io.Writer, indent int, rows []helpOption) {
+	printHelpOptions(w, indent, helpColumn(rows), rows)
+}
+
+// renderUsage prints the usage line and documentation link.
+func renderUsage(w io.Writer) {
+	boldBlue.Fprintf(w, "Usage:\n")
+	fmt.Fprintln(w, "  tgpt [flags] [prompt]")
+	fmt.Fprintln(w, "  Docs: https://github.com/aandrew-me/tgpt")
+}
+
+func renderQuickStart(w io.Writer) {
+	boldBlue.Fprintf(w, "\nQuick start:\n")
+	printHelpRows(w, 2, helpQuickStart)
+}
+
+func renderFlags(w io.Writer, column int) {
+	boldBlue.Fprintf(w, "\nFlags:\n")
+	printHelpText(w, "Not all options are supported by all providers. Unsupported options are ignored.", 2)
+	for _, group := range helpFlagGroups {
+		printHelpHeading(w, 2, group.title)
+		for _, option := range group.options {
+			printHelpOption(w, 4, column, option.flag, option.description)
+			if option.flag == "--search-provider <name>" {
+				for _, note := range helpSearchNotes {
+					printHelpBullet(w, 4, column, note)
+				}
+			}
+		}
 	}
 
-	boldBlue.Println("\nProviders:")
-	fmt.Println("The default provider is opencode. The AI_PROVIDER environment variable can be used to specify a different provider.")
-	fmt.Println("Available providers to use: anyapi, aihorde, aitopia, atlascloud, apiroute, cheaperinference, deepseek, deepseek-web, demonroute, fx, gemini, groq, isou, kado, kilocode, koboldai, minimax, morse, obscurifyai, ollama, ollamacloud, omniroute, openai, openrouter, opencode, pollinations, powerbrain, rapidmlx, qai, runcrate, synap, trustedrouter.")
+	boldBlue.Fprintf(w, "\nImage generation options:\n")
+	printHelpOptions(w, 2, column, helpImageOptions)
 
-	bold.Println("\nProvider: anyapi")
-	fmt.Println("Multi-model API with 100k free anytokens per day. Recognizes ANYAPI_API_KEY and ANYAPI_MODEL env vars. Default model: openai/gpt-4o-mini. Supports chat and image generation. Docs: https://docs.anyapi.ai/")
+	boldBlue.Fprintf(w, "\nOther options:\n")
+	printHelpOptions(w, 2, column, helpOtherOptions())
+}
 
-	bold.Println("\nProvider: atlascloud")
-	fmt.Println("OpenAI-compatible Atlas Cloud API. Recognizes ATLASCLOUD_API_KEY, ATLASCLOUD_MODEL, ATLASCLOUD_URL and ATLASCLOUD_BASE_URL env vars. Default model: qwen/qwen3.8-max. Docs: https://www.atlascloud.ai/")
+func renderEnvironment(w io.Writer) {
+	boldBlue.Fprintf(w, "\nEnvironment variables:\n")
+	printHelpText(w, "Some options can also be set through environment variables.", 2)
+	printHelpRows(w, 2, helpEnvOptions)
+}
 
-	bold.Println("\nProvider: apiroute")
-	fmt.Println("OpenAI-compatible API Route gateway. Recognizes API_ROUTE_API_KEY, API_ROUTE_MODEL, API_ROUTE_URL and API_ROUTE_BASE_URL env vars. Default model: gpt-5.5. Site: https://www.api-route.com/")
+func renderProvidersCompact(w io.Writer) {
+	boldBlue.Fprintf(w, "\nProviders:\n")
+	printHelpText(w, "The default provider is opencode. Set AI_PROVIDER or --provider to change it.", 2)
+	for _, category := range providerCategories {
+		printHelpHeading(w, 2, fmt.Sprintf("%s (%d): %s", category.Title, len(category.Providers), category.Note))
+		names := make([]string, 0, len(category.Providers))
+		for _, provider := range category.Providers {
+			names = append(names, provider.Name)
+		}
+		printHelpText(w, strings.Join(names, ", "), 4)
+	}
+}
 
-	bold.Println("\nProvider: demonroute")
-	fmt.Println("OpenAI-compatible DemonRoute API. Recognizes DEMONROUTE_API_KEY, DEMONROUTE_MODEL, DEMONROUTE_URL and DEMONROUTE_BASE_URL env vars. Default model: dr/mythomax-l2-13b. Site: https://demonroute.com")
+func renderProviders(w io.Writer) {
+	renderProvidersCompact(w)
+	boldBlue.Fprintf(w, "\nProvider details:\n")
+	for _, category := range providerCategories {
+		printHelpHeading(w, 0, fmt.Sprintf("%s (%d): %s", category.Title, len(category.Providers), category.Note))
+		for _, provider := range category.Providers {
+			fmt.Fprintln(w)
+			bold.Fprintf(w, "  Provider: %s\n", provider.Name)
+			for _, line := range provider.Description {
+				printHelpText(w, line, 4)
+			}
+		}
+	}
+	boldBlue.Fprintf(w, "\nImage generation providers:\n")
+	for _, provider := range helpImageProviders {
+		fmt.Fprintln(w)
+		bold.Fprintf(w, "  Provider: %s\n", provider.flag)
+		printHelpText(w, provider.description, 4)
+	}
+}
 
-	bold.Println("\nProvider: cheaperinference")
-	fmt.Println("OpenAI-compatible Cheaper Inference gateway. Recognizes CHEAPERINFERENCE_API_KEY, CHEAPERINFERENCE_MODEL, CHEAPERINFERENCE_URL and CHEAPERINFERENCE_BASE_URL env vars. Default model: gpt-5.6-luna. Docs: https://cheaperinference.com/docs")
+func renderToolHelp(w io.Writer) {
+	boldBlue.Fprintf(w, "\nTool calling & MCP:\n")
+	printHelpText(w, "tgpt can let the model call tools (functions) while answering, and can also connect to Model Context Protocol (MCP) servers to add more tools at runtime.", 2)
+	printHelpText(w, "Not all providers support tool calling; unsupported providers will just ignore the tool definitions.", 2)
 
-	bold.Println("\nProvider: morse")
-	fmt.Println("OpenAI-compatible Morse API (private, with uncensored and standard open-weight models). Recognizes MORSE_API_KEY, MORSE_MODEL, MORSE_URL and MORSE_BASE_URL env vars. Default model: z-ai/glm-5.3-flash-uncensored. Model list: https://inference.trymorse.ai/v1/models. Docs: https://trymorse.ai/inference/docs")
+	printHelpHeading(w, 0, "Built-in tools (-t / --tools [tools]):")
+	printHelpRows(w, 2, helpTools)
 
-	bold.Println("\nProvider: obscurifyai")
-	fmt.Println("OpenAI-compatible Obscurify.ai API. Recognizes OBSCURIFY_API_KEY, OBSCURIFY_MODEL, OBSCURIFY_URL and OBSCURIFY_BASE_URL env vars. Default model: deepseek/deepseek-v4-flash. Docs: https://obscurify.ai/api-docs")
+	printHelpHeading(w, 0, "MCP servers:")
+	printHelpText(w, "Use --mcp to enable MCP and auto-detect the configuration file, --mcp-config to specify a JSON file, or --mcp-server to run a single stdio MCP server directly.", 2)
+	printHelpText(w, "Tools discovered from MCP servers are made available to the model for tool calling.", 2)
+	fmt.Fprintf(w, "\n  Supported fields in mcp_config.json:\n")
+	printHelpField(w, 2, 21, "Stdio servers:", `"command", "args" (array), "env" (array of KEY=VALUE strings)`)
+	printHelpField(w, 2, 21, "HTTP/SSE servers:", `"url", "type" ("streamable-http"|"sse"), "headers" (map of key-value pairs)`)
+	printHelpField(w, 2, 21, "Authentication:", `Pass Bearer tokens or API keys via "headers" (e.g. "Authorization": "Bearer <key>")`)
 
-	bold.Println("\nProvider: runcrate")
-	fmt.Println("OpenAI-compatible Runcrate API for open models. Recognizes RUNCRATE_API_KEY, RUNCRATE_MODEL, RUNCRATE_URL and RUNCRATE_BASE_URL env vars. Default model: deepseek-ai/DeepSeek-V4.1-Flash. Site: https://www.runcrate.ai/?utm_source=tgpt&utm_medium=directory&utm_campaign=gpu_pricing")
+	printHelpHeading(w, 0, "Example MCP config file (mcp_config.json):")
+	for _, line := range helpMCPConfigExample {
+		printHelpCode(w, line)
+	}
 
-	bold.Println("\nProvider: synap")
-	fmt.Println("OpenAI-compatible Synap API (pay-per-token access to open-weight models). Recognizes SYNAP_API_KEY, SYNAP_MODEL, SYNAP_URL and SYNAP_BASE_URL env vars. Default model: qwen3-coder-30b. Site: https://synap402.com/")
+	printHelpHeading(w, 0, "Tool calling & MCP examples:")
+	for _, example := range helpMCPExamples {
+		printHelpExample(w, example)
+	}
+}
 
-	bold.Println("\nProvider: trustedrouter")
-	fmt.Println("OpenAI-compatible TrustedRouter gateway. Recognizes TRUSTEDROUTER_API_KEY, TRUSTEDROUTER_MODEL, TRUSTEDROUTER_URL and TRUSTEDROUTER_BASE_URL env vars. Default model: deepseek/deepseek-v4-flash. Model list: https://api.trustedrouter.com/v1/models. Docs: https://trustedrouter.com/docs")
+func renderConfigHelp(w io.Writer) {
+	boldBlue.Fprintf(w, "\nConfiguration file:\n")
+	locations := "~/.config/tgpt"
+	if runtime.GOOS == "windows" {
+		locations += ` (%USERPROFILE%\.config\tgpt)`
+	}
+	printHelpText(w, "You can create a configuration file - config.conf in "+locations+" or in the current directory (higher priority). The file supports every environment variable tgpt supports.", 2)
+	printHelpHeading(w, 0, "Proxy:")
+	printHelpText(w, "Set HTTP_PROXY (or HTTPS_PROXY / ALL_PROXY) as an environment variable or in config.conf. Accepted formats:", 2)
+	for _, format := range []string{"http://ip:port", "http://user:pass@ip:port", "socks5://ip:port", "socks5://user:pass@ip:port"} {
+		fmt.Fprintf(w, "  %s %s\n", helpBulletGlyph(), format)
+	}
+	printHelpHeading(w, 0, "Example config file:")
+	for _, line := range helpConfigExample {
+		printHelpCode(w, line)
+	}
+}
 
-	bold.Println("\nProvider: aihorde")
-	fmt.Println("A free, community-powered generation service: volunteers share spare computer power so anyone can generate images and text. Supports AIHORDE_MODEL and AIHORDE_API_KEY env variables. Site: https://aihorde.net/")
+func renderExamples(w io.Writer) {
+	boldBlue.Fprintf(w, "\nExamples:\n")
+	for _, example := range helpExamples {
+		printHelpExample(w, example)
+	}
+}
 
-	bold.Println("\nProvider: aitopia")
-	fmt.Println("Free provider, uses gpt-4o-mini model.")
+func renderMoreHelp(w io.Writer, column int) {
+	boldBlue.Fprintf(w, "\nMore help:\n")
+	printHelpOption(w, 2, column, "tgpt --help providers", "Provider list with details.")
+	printHelpOption(w, 2, column, "tgpt --help all", "Tool calling, MCP, configuration file and examples.")
+}
 
-	bold.Println("\nProvider: deepseek")
-	fmt.Println("Uses DeepSeek-V4-Flash model by default. Requires API key. Recognizes DEEPSEEK_API_KEY and DEEPSEEK_MODEL env vars. Docs: https://api-docs.deepseek.com/")
+// helpPager starts a pager for the help output when stdout is a terminal. It
+// returns the command, a writer for its stdin, and whether the pager cannot
+// display ANSI colors.
+func helpPager() (*exec.Cmd, io.WriteCloser, bool) {
+	if color.NoColor || os.Getenv("TGPT_NO_PAGER") != "" {
+		return nil, nil, false
+	}
 
-	bold.Println("\nProvider: deepseek-web")
-	fmt.Println("Web-based DeepSeek provider using chat.deepseek.com. Requires userToken (via DEEPSEEK_WEB_TOKEN env var or --key) and a JS runtime (node, bun, or deno) in PATH for solving Proof-of-Work.")
-	fmt.Println("How to get userToken:")
-	fmt.Println("  1. Log in to https://chat.deepseek.com in your browser.")
-	fmt.Println("  2. Open Developer Tools (F12) -> Application -> Local Storage -> https://chat.deepseek.com.")
-	fmt.Println("  3. Find the key 'userToken' and copy its value (either the inner 'value' string or full JSON).")
-	fmt.Println("Supports DEEPSEEK_WEB_THINKING=true (for deep thinking) and DEEPSEEK_WEB_SEARCH=true (for web search).")
+	name := os.Getenv("TGPT_PAGER")
+	if name == "" {
+		name = os.Getenv("PAGER")
+	}
+	fields := strings.Fields(name)
+	if len(fields) == 0 {
+		// Only page automatically with a pager that supports the usual keys.
+		// On Windows the terminal scrollback already scrolls with the mouse and
+		// the arrow keys, while more.com supports neither, so help is printed
+		// inline there. PAGER or TGPT_PAGER still forces a pager.
+		if runtime.GOOS != "windows" {
+			if _, err := exec.LookPath("less"); err == nil {
+				fields = []string{"less"}
+			}
+		}
+		if len(fields) == 0 {
+			return nil, nil, false
+		}
+	}
+	name = fields[0]
+	args := fields[1:]
+	base := strings.ToLower(filepath.Base(name))
+	if base == "less" || base == "less.exe" {
+		raw := false
+		for _, arg := range args {
+			if arg == "-R" || arg == "-r" || strings.HasPrefix(arg, "--raw-control-chars") {
+				raw = true
+			}
+		}
+		if !raw {
+			args = append(args, "-R")
+		}
+	}
 
-	bold.Println("\nProvider: fx")
-	fmt.Println("Free provider using fx.sh gateway. Default model: zai/glm-5.2. Site: https://fx.sh/")
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return nil, nil, false
+	}
 
-	bold.Println("\nProvider: groq")
-	fmt.Println("Requires a free API key. Recognizes GROQ_API_KEY and GROQ_MODEL env vars. Models: https://console.groq.com/docs/models")
+	command := exec.Command(path, args...)
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	input, err := command.StdinPipe()
+	if err != nil {
+		return nil, nil, false
+	}
+	if err := command.Start(); err != nil {
+		return nil, nil, false
+	}
+	plain := strings.HasPrefix(strings.ToLower(filepath.Base(path)), "more")
+	return command, input, plain
+}
 
-	bold.Println("\nProvider: gemini")
-	fmt.Println("Requires a free API key. Recognizes GEMINI_API_KEY and GEMINI_MODEL env vars. https://aistudio.google.com/apikey")
+// helpPagerActive is true while the help pager owns the terminal. main's
+// interrupt handler consults it so Ctrl+C reaches the pager and not tgpt.
+var helpPagerActive atomic.Bool
 
-	bold.Println("\nProvider: isou")
-	fmt.Println("Free provider with web search. Site: https://isou.chat/")
+// ExitOnSignal reports whether tgpt should terminate after receiving sig.
+// Ctrl+C (os.Interrupt) is not tgpt's to handle while the help pager is in the
+// foreground: less uses it, for example, to abort a search, and exiting here
+// would leave the pager orphaned on the terminal.
+func ExitOnSignal(sig os.Signal) bool {
+	return !(sig == os.Interrupt && helpPagerActive.Load())
+}
 
-	bold.Println("\nProvider: kado")
-	fmt.Println("OpenAI-compatible gateway with free, ad-supported inference on the Managed Free plan. Default model is kado. Set KADO_API_KEY. A local user ID is generated automatically and can be overridden with KADO_SAFETY_IDENTIFIER. Supports KADO_MODEL. https://kado.so/docs")
+// ShowHelpMessage prints the help. The section "providers" shows the provider
+// list with details, "all" shows everything, and an empty section prints the
+// short help.
+func ShowHelpMessage(section string) {
+	column := helpColumn(
+		helpFlagGroups[0].options,
+		helpFlagGroups[1].options,
+		helpFlagGroups[2].options,
+		helpFlagGroups[3].options,
+		helpFlagGroups[4].options,
+		helpImageOptions,
+		helpOtherOptions(),
+	)
 
-	bold.Println("\nProvider: kilocode")
-	fmt.Println("OpenAI-compatible Kilo Code gateway. Default model is kilo-auto/free, an auto router that picks the best available free model. Free models work anonymously with rate limits; set KILOCODE_API_KEY for higher limits. Recognizes KILOCODE_API_KEY, KILO_API_KEY, KILOCODE_MODEL, KILOCODE_URL and KILOCODE_BASE_URL env vars. Docs: https://kilo.ai/docs")
+	pager, pagerInput, plain := helpPager()
+	previousNoColor := color.NoColor
+	if plain {
+		color.NoColor = true
+	}
 
-	bold.Println("\nProvider: koboldai")
-	fmt.Println("Uses koboldcpp/HF_SPACE_Tiefighter-13B only, answers from novels")
+	var buffer bytes.Buffer
+	renderUsage(&buffer)
+	switch strings.ToLower(strings.TrimSpace(section)) {
+	case "providers", "provider":
+		renderProviders(&buffer)
+	case "all", "full":
+		renderQuickStart(&buffer)
+		renderFlags(&buffer, column)
+		renderEnvironment(&buffer)
+		renderProviders(&buffer)
+		renderToolHelp(&buffer)
+		renderConfigHelp(&buffer)
+		renderExamples(&buffer)
+	default:
+		renderQuickStart(&buffer)
+		renderFlags(&buffer, column)
+		renderEnvironment(&buffer)
+		renderProvidersCompact(&buffer)
+		renderMoreHelp(&buffer, column)
+	}
 
-	bold.Println("\nProvider: litellm")
-	fmt.Println("Proxy/gateway provider. Recognizes LITELLM_API_KEY and LITELLM_MODEL env vars. Requires --model flag or LITELLM_MODEL env var. Supports custom URLs via LITELLM_URL or --url.")
+	color.NoColor = previousNoColor
 
-	bold.Println("\nProvider: minimax")
-	fmt.Println("Requires API key. Uses MiniMax-M2.7 model by default. Recognizes MINIMAX_API_KEY and MINIMAX_MODEL env vars. https://platform.minimaxi.com")
-
-	bold.Println("\nProvider: ollama")
-	fmt.Println("Needs to be run locally. Supports many models. ")
-
-	bold.Println("\nProvider: ollamacloud")
-	fmt.Println("Uses Ollama Cloud API. Recognizes OLLAMA_API_KEY and OLLAMA_MODEL env vars. Default model: gpt-oss:120b")
-
-	bold.Println("\nProvider: omniroute")
-	fmt.Println("OpenAI compatible provider. Default base URL: http://localhost:20128/v1. Default model: auto (supports auto/coding, auto/fast, auto/cheap). Recognizes OMNIROUTE_API_KEY, OMNIROUTE_MODEL, OMNIROUTE_URL, OMNIROUTE_BASE_URL env vars.")
-
-	bold.Println("\nProvider: opencode")
-	fmt.Println("Free provider using opencode.ai/zen API. Uses deepseek-v4-flash-free model by default. API key defaults to 'public'. Recognizes OPENCODE_API_KEY, OPENCODE_MODEL and OPENCODE_URL env vars. Available models: https://opencode.ai/docs/zen/#endpoints")
-
-	bold.Println("\nProvider: openai")
-	fmt.Println("Needs API key to work and supports various models. Recognizes OPENAI_API_KEY, CEREBRAS_API_KEY and OPENAI_MODEL env vars. Supports custom urls with --url")
-
-	bold.Println("\nProvider: openrouter")
-	fmt.Println("OpenAI-compatible OpenRouter API. Default model: openrouter/free. Recognizes OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_URL and OPENROUTER_BASE_URL env vars. Docs: https://openrouter.ai/")
-
-	bold.Println("\nProvider: pollinations")
-	fmt.Println("Works without an API key. Recognizes POLLINATIONS_API_KEY and POLLINATIONS_MODEL env vars. Free API key: https://enter.pollinations.ai/")
-
-	bold.Println("\nProvider: powerbrain")
-	fmt.Println("Free provider using powerbrainai.com API. Uses gpt-5 model by default. No API key required.")
-
-	bold.Println("\nProvider: qai")
-	fmt.Println("Free provider using Question.AI. No API key required.")
-
-	boldBlue.Println("\nImage generation providers:")
-
-	bold.Println("\nProvider: magicstudio")
-	fmt.Println("Free provider, very fast.")
-
-	bold.Println("\nProvider: anyapi")
-	fmt.Println("Requires API key via ANYAPI_API_KEY env var or --key. Supports many models including google/gemini-2.5-flash-image")
-
-	bold.Println("\nProvider: pollinations")
-	fmt.Println("Supported models: flux, turbo")
-
-	boldBlue.Println("\nTool calling & MCP:")
-	fmt.Println("tgpt can let the model call tools (functions) while answering, and can also connect to Model Context Protocol (MCP) servers to add more tools at runtime.")
-	fmt.Println("Not all providers support tool calling; unsupported providers will just ignore the tool definitions.")
-
-	bold.Println("\nBuilt-in tools (enabled with -t / --tools [tools]):")
-	fmt.Println("web_search_exa       Search the web using Exa (supports EXA_API_KEY env var)")
-	fmt.Println("web_search_firecrawl Search the web using Firecrawl (supports FIRECRAWL_API_KEY env var)")
-	fmt.Println("web_search_keenable  Search the web using Keenable (works without a key; supports KEENABLE_API_KEY env var)")
-	fmt.Println("web_search_parallel Search the web using Parallel (anonymous Search MCP; no API key)")
-	fmt.Println("web_search_sofya     Search the web using Sofya (requires SOFYA_API_KEY env var)")
-	fmt.Println("web_search_specstream Search the web using SpecStream (requires SPECSTREAM_API_KEY env var)")
-	fmt.Println("web_search_searchapi Search the web using SearchApi (requires SEARCHAPI_API_KEY env var)")
-	fmt.Println("read_directory       List the contents of a directory")
-	fmt.Println("read_file            Read content from a text file")
-	fmt.Println("execute_command      Execute a shell command")
-	fmt.Println("web_fetch            Fetch the contents of a webpage or URL")
-	fmt.Println("write_file           Write content to a file")
-	fmt.Println("edit_file            Edit a file by replacing old_content with new_content")
-	fmt.Println("grep                 Search file contents using regular expressions")
-	fmt.Println("glob                 Find files and directories matching a glob pattern")
-
-	bold.Println("\nMCP servers:")
-	fmt.Println("Use --mcp to enable MCP and auto-detect configuration file, --mcp-config to specify a JSON file, or --mcp-server to run a single stdio MCP server directly.")
-	fmt.Println("Tools discovered from MCP servers are made available to the model for tool calling.")
-	fmt.Println("\nSupported server fields in mcp_config.json:")
-	fmt.Println("  • Stdio servers:     \"command\", \"args\" (array), \"env\" (array of KEY=VALUE strings)")
-	fmt.Println("  • HTTP/SSE servers:  \"url\", \"type\" (\"streamable-http\"|\"sse\"), \"headers\" (map of key-value pairs)")
-	fmt.Println("  • Authentication:    Pass Bearer tokens or API keys via \"headers\" (e.g., \"Authorization\": \"Bearer <key>\")")
-
-	boldBlue.Println("\nExample MCP config file (mcp_config.json):")
-	codeText.Println(`{`)
-	codeText.Println(`  "mcpServers": {`)
-	codeText.Println(`    "filesystem": {`)
-	codeText.Println(`      "command": "npx",`)
-	codeText.Println(`      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/dir"],`)
-	codeText.Println(`      "env": ["LOG_LEVEL=info"]`)
-	codeText.Println(`    },`)
-	codeText.Println(`    "firecrawl": {`)
-	codeText.Println(`      "url": "https://mcp.firecrawl.dev/v2/mcp",`)
-	codeText.Println(`      "headers": {`)
-	codeText.Println(`        "Authorization": "Bearer YOUR_FIRECRAWL_API_KEY"`)
-	codeText.Println(`      }`)
-	codeText.Println(`    }`)
-	codeText.Println(`  }`)
-	codeText.Println(`}`)
-
-	boldBlue.Println("\nTool calling & MCP examples:")
-	fmt.Println(`tgpt --mcp-add                                           # Interactively configure a new MCP server`)
-	fmt.Println(`tgpt --mcp-remove                                        # Interactively remove an MCP server`)
-	fmt.Println(`tgpt -t "What files are in the current directory?"`)
-	fmt.Println(`tgpt -t web_search_exa,read_file "Search and read specified file"`)
-	fmt.Println(`tgpt --mcp "Use MCP tools from auto-detected mcp_config.json"`)
-	fmt.Println(`tgpt --mcp-server "npx -y @modelcontextprotocol/server-filesystem /path/to/dir" "List the files in /path/to/dir"`)
-	fmt.Println(`tgpt --mcp-config mcp_config.json "Use the filesystem tool to read README.md"`)
-	fmt.Println(`tgpt -t --mcp-config mcp_config.json "Use both built-in tools and MCP tools"`)
-
-	boldBlue.Println("\nConfiguration file")
-	userProfileEnv := "%USERPROFILE%"
-	fmt.Println("You can create a configuration file - config.conf in ~/.config/tgpt (" + userProfileEnv + "\\.config\\tgpt on Windows) or in current directory (has higher priority). The configuration file supports all the environment variables supported by tgpt.")
-	boldBlue.Println("\nExample config file:")
-	codeText.Println("EXA_API_KEY=sk_xxxxx")
-	codeText.Println("FIRECRAWL_API_KEY=fc_xxxxx")
-	codeText.Println("POLLINATIONS_API_KEY=sk_xxxxx")
-	codeText.Println("ANYAPI_API_KEY=sk_xxxxxxxx")
-	codeText.Println("GROQ_API_KEY=gsk_xxxx")
-	codeText.Println("HTTP_PROXY=http://localhost:8080")
-	codeText.Println("AI_PROVIDER=groq")
-	codeText.Println("OPENCODE_MODEL=mimo-v2.5-free")
-	codeText.Println("AI_ROTATE_PROVIDERS=deepseek,groq,anyapi,opencode")
-
-	boldBlue.Println("\nExamples:")
-	fmt.Println(`tgpt "What is internet?"`)
-	fmt.Println(`tgpt -m`)
-	fmt.Println(`tgpt -s "How to update my system?"`)
-	fmt.Println(`tgpt -c "Write a function in Go that reverses a string"`)
-	fmt.Println(`tgpt --provider deepseek "What is 1+1"`)
-	fmt.Println(`tgpt --provider deepseek-web --key "YOUR_USER_TOKEN" "What is 1+1"`)
-	fmt.Println(`tgpt --img "cat"`)
-	fmt.Println(`tgpt --img --out ~/my-cat.jpg --height 256 --width 256 "cat"`)
-	fmt.Println(`tgpt --provider openai --key "sk-xxxx" --model "gpt-5.6" "What is 1+1"`)
-	fmt.Println(`cat install.sh | tgpt "Explain the code"`)
+	if pager != nil {
+		helpPagerActive.Store(true)
+		defer helpPagerActive.Store(false)
+		_, _ = pagerInput.Write(buffer.Bytes())
+		_ = pagerInput.Close()
+		_ = pager.Wait()
+		return
+	}
+	_, _ = os.Stdout.Write(buffer.Bytes())
 }
 
 func SearchQuery(input string, params structs.Params, extraOptions structs.ExtraOptions, isQuiet bool, logFile string) {

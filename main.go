@@ -378,9 +378,16 @@ func main() {
 	terminate := make(chan os.Signal, 1)
 	signal.Notify(terminate, os.Interrupt, syscall.SIGTERM)
 	go func() {
-		<-terminate
-		restoreTerminal()
-		os.Exit(130)
+		for {
+			sig := <-terminate
+			// Ctrl+C during the help pager belongs to the pager (less uses it,
+			// for example, to abort a search); exiting here would orphan it.
+			if !helper.ExitOnSignal(sig) {
+				continue
+			}
+			restoreTerminal()
+			os.Exit(130)
+		}
 	}()
 
 	apiModel := flag.String("model", "", "Choose which model to use")
@@ -1026,7 +1033,7 @@ func main() {
 			runInteractiveShellMode(mainParams, *preprompt, *logFile, prompt, *sessionName, *shouldExecuteCommand, true)
 
 		case *isHelp:
-			helper.ShowHelpMessage()
+			helper.ShowHelpMessage(prompt)
 
 		case *isQuiet:
 			if len(prompt) > 0 {

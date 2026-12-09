@@ -94,32 +94,6 @@ If you installed using a package manager (Homebrew, Pacman, Scoop, Chocolatey, G
 
 ## [Usage](./md/usage.md) 
 
-### Proxy
-
-Support:
-
-### 1. Environment variable
-
-`http_proxy` or `HTTP_PROXY` with following available formats:
-
-- Http Proxy [ `http://ip:port` ]
-- Http Auth [ `http://user:pass@ip:port` ]
-- Socks5 Proxy [ `socks5://ip:port ]`
-- Socks5 Auth [ `socks5://user:pass@ip:port` ]
-
-### 2. Configuration file
-
-Supported file locations:
-
-- `./proxy.txt` (in the same directory from where you are executing)
-- `~/.config/tgpt/proxy.txt`
-
-Example:
-
-```bash
-http://127.0.0.1:8080
-```
-
 ## Uninstalling
 If you installed with the install script, you can execute the following command to remove the tgpt executable
 ```
