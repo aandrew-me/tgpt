@@ -1704,7 +1704,6 @@ var helpTools = []helpOption{
 }
 
 var helpImageProviders = []helpOption{
-	{"magicstudio", "Free provider, very fast."},
 	{"anyapi", "Requires API key via ANYAPI_API_KEY env var or --key. Supports many models including google/gemini-2.5-flash-image."},
 	{"pollinations", "Supported models: flux, turbo."},
 }
