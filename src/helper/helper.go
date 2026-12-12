@@ -732,13 +732,23 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 	formatter := newStreamFormatter(params.Provider)
 	fullText := ""
 	toolCallMap := make(map[int]*toolCallAccumulator)
+	var textFilter *toolTextFilter
+	if len(params.Tools) > 0 {
+		textFilter = newToolTextFilter(params.Tools)
+	}
 
 	for scanner.Scan() {
 		line := scanner.Text()
 		mainText := providers.GetMainText(line, params.Provider, input)
 		if len(mainText) > 0 {
-			fullText += mainText
-			formatter.writeText(mainText)
+			displayText := mainText
+			if textFilter != nil {
+				displayText = textFilter.write(mainText)
+			}
+			if len(displayText) > 0 {
+				fullText += displayText
+				formatter.writeText(displayText)
+			}
 		}
 
 		var obj = "{}"
@@ -772,7 +782,14 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 		os.Exit(1)
 	}
 
-	if len(toolCallMap) > 0 {
+	if textFilter != nil {
+		if flushed := textFilter.flush(); len(flushed) > 0 {
+			fullText += flushed
+			formatter.writeText(flushed)
+		}
+	}
+
+	if len(toolCallMap) > 0 || (textFilter != nil && len(textFilter.calls) > 0) {
 		keys := make([]int, 0, len(toolCallMap))
 		for k := range toolCallMap {
 			keys = append(keys, k)
@@ -792,6 +809,12 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 					},
 				})
 			}
+		}
+
+		// Text-format calls are only a fallback: a gateway that sends both
+		// structured deltas and markup content must not execute twice.
+		if len(toolCalls) == 0 && textFilter != nil {
+			toolCalls = append(toolCalls, textFilter.calls...)
 		}
 
 		if len(toolCalls) > 0 {
