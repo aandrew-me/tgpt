@@ -36,6 +36,10 @@ type toolTextFilter struct {
 	capturing bool
 	format    struct{ start, end string }
 	nextID    int
+	// ticks counts "```" occurrences in text already emitted for display, so
+	// parity tells whether a marker sits inside a fenced code block (quoted
+	// example) rather than being a real call.
+	ticks int
 }
 
 func newToolTextFilter(toolDefs []any) *toolTextFilter {
@@ -86,20 +90,34 @@ func (f *toolTextFilter) acceptBlock(block string) bool {
 
 // write consumes a streamed text chunk and returns the part that is safe to
 // display now. A trailing fragment that could be the start of a markup block
-// split across chunks is held back.
+// split across chunks is held back. A marker inside a fenced code block is
+// quoted prose, not a call: it is emitted as plain text and only a marker
+// after the fence closes starts capturing.
 func (f *toolTextFilter) write(text string) string {
 	f.buf += text
 	var out strings.Builder
+	emit := func(s string) {
+		out.WriteString(s)
+		f.ticks += strings.Count(s, "```")
+	}
 	for {
 		if !f.capturing {
 			idx, format, found := earliestToolMarkupStart(f.buf)
 			if !found {
 				hold := toolMarkupPrefixSuffixLen(f.buf)
-				out.WriteString(f.buf[:len(f.buf)-hold])
+				if tickHold := trailingBacktickHold(f.buf); tickHold > hold {
+					hold = tickHold
+				}
+				emit(f.buf[:len(f.buf)-hold])
 				f.buf = f.buf[len(f.buf)-hold:]
 				break
 			}
-			out.WriteString(f.buf[:idx])
+			if (f.ticks+strings.Count(f.buf[:idx], "```"))%2 == 1 {
+				emit(f.buf[:idx+len(format.start)])
+				f.buf = f.buf[idx+len(format.start):]
+				continue
+			}
+			emit(f.buf[:idx])
 			f.buf = f.buf[idx:]
 			f.capturing = true
 			f.format = format
@@ -114,7 +132,7 @@ func (f *toolTextFilter) write(text string) string {
 		f.buf = f.buf[end:]
 		f.capturing = false
 		if !f.acceptBlock(block) {
-			out.WriteString(block)
+			emit(block)
 		}
 	}
 	return out.String()
@@ -147,6 +165,16 @@ func earliestToolMarkupStart(s string) (int, struct{ start, end string }, bool) 
 		}
 	}
 	return best, bestFormat, best >= 0
+}
+
+// trailingBacktickHold holds back up to two trailing backticks so a "```"
+// fence split across chunks is counted whole once the rest arrives.
+func trailingBacktickHold(s string) int {
+	n := 0
+	for i := len(s) - 1; i >= 0 && s[i] == '`' && n < 2; i-- {
+		n++
+	}
+	return n
 }
 
 func toolMarkupPrefixSuffixLen(s string) int {
