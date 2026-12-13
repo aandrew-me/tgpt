@@ -542,6 +542,54 @@ func TestGlobToolDoubleStar(t *testing.T) {
 	}
 }
 
+func TestGlobToolDotSlashPrefix(t *testing.T) {
+	dir := t.TempDir()
+	nestedDir := filepath.Join(dir, "src", "nested")
+	if err := os.MkdirAll(nestedDir, 0755); err != nil {
+		t.Fatalf("failed to create nestedDir: %v", err)
+	}
+	for _, f := range []string{
+		filepath.Join(dir, "app.go"),
+		filepath.Join(dir, "src", "helper.go"),
+		filepath.Join(nestedDir, "deep.go"),
+	} {
+		if err := os.WriteFile(f, []byte("x"), 0644); err != nil {
+			t.Fatalf("failed to write %s: %v", f, err)
+		}
+	}
+
+	r := NewRegistry()
+	r.RegisterBuiltinTools()
+	escapedDir := strings.ReplaceAll(dir, `\`, `\\`)
+	ctx := context.Background()
+
+	tests := []struct {
+		pattern string
+		want    []string
+		notWant []string
+	}{
+		{"./src/*.go", []string{filepath.Join(dir, "src", "helper.go")}, []string{"app.go", "deep.go"}},
+		{"./src/**/*.go", []string{filepath.Join(dir, "src", "helper.go"), filepath.Join(nestedDir, "deep.go")}, []string{"app.go"}},
+		{"./*.go", []string{filepath.Join(dir, "app.go")}, []string{"helper.go", "deep.go"}},
+	}
+	for _, tc := range tests {
+		res, err := r.Execute(ctx, "glob", `{"path": "`+escapedDir+`", "pattern": "`+tc.pattern+`"}`)
+		if err != nil {
+			t.Fatalf("%s: unexpected error executing glob: %v", tc.pattern, err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(res, want) {
+				t.Errorf("%s missed %q; got:\n%s", tc.pattern, want, res)
+			}
+		}
+		for _, notWant := range tc.notWant {
+			if strings.Contains(res, notWant) {
+				t.Errorf("%s should not match %q; got:\n%s", tc.pattern, notWant, res)
+			}
+		}
+	}
+}
+
 func TestRegisterKeenableTool(t *testing.T) {
 	r := NewRegistry()
 	r.RegisterBuiltinTools("web_search_keenable")

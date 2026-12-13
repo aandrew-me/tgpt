@@ -1083,6 +1083,11 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 
 			cleanPattern := filepath.ToSlash(pattern)
 			hasPath := strings.Contains(cleanPattern, "/")
+			// The pattern is matched against paths relative to searchPath,
+			// which never start with "./", so "./src/*.go" must match as "src/*.go".
+			for strings.HasPrefix(cleanPattern, "./") {
+				cleanPattern = cleanPattern[2:]
+			}
 			var doubleStarRe *regexp.Regexp
 			if hasPath && strings.Contains(cleanPattern, "**") {
 				doubleStarRe, _ = compileDoubleStarGlob(cleanPattern)
