@@ -841,3 +841,27 @@ func TestGrepGlobInHiddenSearchRoot(t *testing.T) {
 		t.Errorf("glob should still skip nested hidden directories; got:\n%s", res)
 	}
 }
+
+// A single line over the scanner buffer (a minified bundle, a one-line JSON dump) made grep
+// stop reading the file, so matches on the lines after it were never reported.
+func TestGrepContinuesPastVeryLongLine(t *testing.T) {
+	dir := t.TempDir()
+	long := strings.Repeat("x", 2*1024*1024)
+	content := "first needle\n" + long + "\nlast needle\n"
+	if err := os.WriteFile(filepath.Join(dir, "bundle.min.js"), []byte(content), 0644); err != nil {
+		t.Fatalf("failed to write bundle: %v", err)
+	}
+
+	r := NewRegistry()
+	r.RegisterBuiltinTools()
+	res, err := r.Execute(context.Background(), "grep", `{"path": "`+strings.ReplaceAll(dir, `\`, `\\`)+`", "pattern": "needle"}`)
+	if err != nil {
+		t.Fatalf("unexpected error executing grep: %v", err)
+	}
+	if !strings.Contains(res, ":1:first needle") {
+		t.Errorf("grep should report the line before the long line; got:\n%.300s", res)
+	}
+	if !strings.Contains(res, ":3:last needle") {
+		t.Errorf("grep should report the line after the long line; got:\n%.300s", res)
+	}
+}
