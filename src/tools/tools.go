@@ -1007,7 +1007,8 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 					}
 					if d.IsDir() {
 						name := d.Name()
-						if strings.HasPrefix(name, ".") && name != "." && name != ".." {
+						// A hidden directory passed as the search path is the root of the walk, not something to skip.
+						if p != searchPath && strings.HasPrefix(name, ".") && name != "." && name != ".." {
 							return filepath.SkipDir
 						}
 						if name == "node_modules" || name == "vendor" {
@@ -1094,7 +1095,8 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 				}
 				if d.IsDir() {
 					name := d.Name()
-					if strings.HasPrefix(name, ".") && name != "." && name != ".." {
+					// A hidden directory passed as the search path is the root of the walk, not something to skip.
+					if p != searchPath && strings.HasPrefix(name, ".") && name != "." && name != ".." {
 						return filepath.SkipDir
 					}
 					if name == "node_modules" || name == "vendor" {

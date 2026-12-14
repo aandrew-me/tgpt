@@ -796,3 +796,48 @@ func TestEditFileToolCRLF(t *testing.T) {
 		t.Fatalf("expected %q, got %q", expected, string(readBack))
 	}
 }
+
+// A hidden directory given as the search path (".github", ".config") was skipped as if it were
+// a nested hidden directory, so grep and glob reported nothing inside it.
+func TestGrepGlobInHiddenSearchRoot(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".github")
+	if err := os.MkdirAll(filepath.Join(dir, "workflows"), 0755); err != nil {
+		t.Fatalf("failed to create hidden dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "workflows", "ci.yml"), []byte("name: ci\n"), 0644); err != nil {
+		t.Fatalf("failed to write ci.yml: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".cache"), 0755); err != nil {
+		t.Fatalf("failed to create nested hidden dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".cache", "hidden.yml"), []byte("name: hidden\n"), 0644); err != nil {
+		t.Fatalf("failed to write hidden.yml: %v", err)
+	}
+
+	r := NewRegistry()
+	r.RegisterBuiltinTools()
+	escapedDir := strings.ReplaceAll(dir, `\`, `\\`)
+	ctx := context.Background()
+
+	res, err := r.Execute(ctx, "grep", `{"path": "`+escapedDir+`", "pattern": "name:"}`)
+	if err != nil {
+		t.Fatalf("unexpected error executing grep: %v", err)
+	}
+	if !strings.Contains(res, "ci.yml") {
+		t.Errorf("grep should search inside a hidden search root; got:\n%s", res)
+	}
+	if strings.Contains(res, "hidden.yml") {
+		t.Errorf("grep should still skip nested hidden directories; got:\n%s", res)
+	}
+
+	res, err = r.Execute(ctx, "glob", `{"path": "`+escapedDir+`", "pattern": "**/*.yml"}`)
+	if err != nil {
+		t.Fatalf("unexpected error executing glob: %v", err)
+	}
+	if !strings.Contains(res, "ci.yml") {
+		t.Errorf("glob should search inside a hidden search root; got:\n%s", res)
+	}
+	if strings.Contains(res, "hidden.yml") {
+		t.Errorf("glob should still skip nested hidden directories; got:\n%s", res)
+	}
+}
