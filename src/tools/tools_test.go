@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -657,5 +659,111 @@ func TestParallelToolSelection(t *testing.T) {
 	cancel()
 	if _, err := r.Execute(ctx, "web_search_parallel", `{"query":"q"}`); err == nil {
 		t.Fatal("cancelled search executed")
+	}
+}
+
+func TestWebFetchFollowsRedirect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/old" {
+			http.Redirect(w, r, "/new", http.StatusMovedPermanently)
+			return
+		}
+		fmt.Fprint(w, "<html><body><article><h1>Target page</h1><p>"+strings.Repeat("real page content ", 40)+"</p></article></body></html>")
+	}))
+	defer srv.Close()
+
+	r := NewRegistry()
+	r.RegisterBuiltinTools("web_fetch")
+	res, err := r.Execute(context.Background(), "web_fetch", `{"url":"`+srv.URL+`/old"}`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(res, "Target page") {
+		t.Fatalf("expected content from the redirect target, got %q", res)
+	}
+}
+
+func TestWebFetchDetectsBotChallenge(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, "<html><head><title>Just a moment...</title></head><body>Enable JavaScript and cookies to continue</body></html>")
+	}))
+	defer srv.Close()
+
+	r := NewRegistry()
+	r.RegisterBuiltinTools("web_fetch")
+	_, err := r.Execute(context.Background(), "web_fetch", `{"url":"`+srv.URL+`/"}`)
+	if err == nil || !strings.Contains(err.Error(), "bot challenge") {
+		t.Fatalf("expected bot challenge error, got %v", err)
+	}
+}
+
+func TestIsBotChallenge(t *testing.T) {
+	prose := "<html><head><title>Notes on waiting</title></head><body><p>Just a moment, I'm still writing. Attention required for the next step.</p></body></html>"
+	interstitial := "<html><head><title>Just a moment...</title></head><body>Enable JavaScript and cookies to continue</body></html>"
+	tokenOnly := "<html><head><title>acme.io</title></head><body><script src=\"/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1\"></script></body></html>"
+	jsdPage := "<html><head><title>Acme docs</title></head><body><h1>Install</h1><p>Run the installer and reload.</p><script src=\"/cdn-cgi/challenge-platform/scripts/jsd/main.js\"></script></body></html>"
+	bigRealPage := "<html><head><title>Crunchbase</title></head><body>" + strings.Repeat("company data ", 5000) + "<script src=/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1></script></body></html>"
+	cases := []struct {
+		name      string
+		status    int
+		mitigated string
+		body      string
+		want      bool
+	}{
+		{"200 interstitial title", 200, "", interstitial, true},
+		{"200 small page whose prose says just a moment", 200, "", prose, false},
+		{"200 interstitial path without a title", 200, "", tokenOnly, true},
+		{"200 real page with the JSD script", 200, "", jsdPage, false},
+		{"200 large real page with challenge script", 200, "", bigRealPage, false},
+		{"200 cf-mitigated challenge header", 200, "challenge", prose, true},
+		{"403 interstitial", 403, "", interstitial, true},
+		{"403 phrase without title", 403, "", "<html><body>Verifying Connection</body></html>", true},
+		{"404 that mentions a phrase", 404, "", "<html><body>Sorry, just a moment of downtime: page not found</body></html>", false},
+		{"503 interstitial", 503, "", interstitial, true},
+		{"502 with a phrase", 502, "", "<html><body>Attention required upstream</body></html>", false},
+	}
+	for _, c := range cases {
+		if got := isBotChallenge(c.status, c.mitigated, c.body); got != c.want {
+			t.Errorf("%s: isBotChallenge = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestExaFetchAllowed(t *testing.T) {
+	cases := []struct {
+		url  string
+		want bool
+	}{
+		{"https://example.com/page", true},
+		{"https://news.example.co.uk/a", true},
+		{"http://localhost:8080/x", false},
+		{"http://127.0.0.1/admin", false},
+		{"http://[::1]/", false},
+		{"http://192.168.1.10/admin", false},
+		{"http://10.0.0.5/", false},
+		{"http://172.16.4.2/", false},
+		{"http://169.254.1.1/", false},
+		{"http://intranet/", false},
+		{"http://printer.local/", false},
+		{"http://wiki.internal/", false},
+		{"https://user:pass@example.com/", false},
+	}
+	for _, c := range cases {
+		if got := exaFetchAllowed(c.url); got != c.want {
+			t.Errorf("exaFetchAllowed(%q) = %v, want %v", c.url, got, c.want)
+		}
+	}
+}
+
+func TestWebFetchExaToolBlocksPrivateURLs(t *testing.T) {
+	r := NewRegistry()
+	r.RegisterBuiltinTools("web_fetch_exa")
+	if !r.Has("web_fetch_exa") {
+		t.Fatal("expected registry to have web_fetch_exa")
+	}
+	_, err := r.Execute(context.Background(), "web_fetch_exa", `{"url":"http://127.0.0.1/admin"}`)
+	if err == nil || !strings.Contains(err.Error(), "refusing to send") {
+		t.Fatalf("expected private URL refusal, got %v", err)
 	}
 }

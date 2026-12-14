@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -68,6 +70,7 @@ var AllBuiltinTools = []string{
 	"read_file",
 	"execute_command",
 	"web_fetch",
+	"web_fetch_exa",
 	"write_file",
 	"edit_file",
 	"grep",
@@ -686,59 +689,45 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 				fetchURL = "https://" + fetchURL
 			}
 
-			httpClient, err := client.NewClient(15)
-			if err != nil {
-				return "", fmt.Errorf("failed to create HTTP client: %w", err)
+			return fetchPageDirect(ctx, fetchURL)
+		})
+	}
+
+	// 5b. web_fetch_exa
+	// The same job through Exa's crawler: Exa renders the page in its own browser, so this works
+	// where web_fetch hits a bot challenge or a JavaScript-only page.
+	if shouldRegister("web_fetch_exa") {
+		r.Register(ToolSpec{
+			Type: "function",
+			Function: FunctionSpec{
+				Name:        "web_fetch_exa",
+				Description: "Fetch a webpage through Exa's crawler into clean Markdown; use when web_fetch is blocked by a bot challenge or the page needs JavaScript",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"url": map[string]any{
+							"type":        "string",
+							"description": "The URL to fetch content from",
+						},
+					},
+					"required": []string{"url"},
+				},
+			},
+		}, func(ctx context.Context, args map[string]any) (string, error) {
+			fetchURL, _ := args["url"].(string)
+			if fetchURL == "" {
+				return "", fmt.Errorf("url parameter is required")
 			}
 
-			req, err := http.NewRequestWithContext(ctx, "GET", fetchURL, nil)
-			if err != nil {
-				return "", fmt.Errorf("failed to create request: %w", err)
-			}
-			req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-
-			res, err := httpClient.Do(req)
-			if err != nil {
-				return "", fmt.Errorf("failed to fetch URL: %w", err)
-			}
-			defer res.Body.Close()
-
-			if res.StatusCode >= 400 {
-				return "", fmt.Errorf("HTTP error %d: %s", res.StatusCode, res.Status)
+			if !strings.HasPrefix(fetchURL, "http://") && !strings.HasPrefix(fetchURL, "https://") {
+				fetchURL = "https://" + fetchURL
 			}
 
-			bodyBytes, err := io.ReadAll(res.Body)
-			if err != nil {
-				return "", fmt.Errorf("failed to read response body: %w", err)
+			if !exaFetchAllowed(fetchURL) {
+				return "", fmt.Errorf("refusing to send %s to Exa: private, intranet or credentialed URL", fetchURL)
 			}
 
-			conv := converter.NewConverter(
-				converter.WithPlugins(
-					base.NewBasePlugin(),
-					commonmark.NewCommonmarkPlugin(),
-				),
-			)
-
-			tagsToRemove := []string{"nav", "footer", "header", "aside", "iframe", "svg"}
-			for _, tag := range tagsToRemove {
-				conv.Register.TagType(tag, converter.TagTypeRemove, converter.PriorityStandard)
-			}
-
-			markdown, err := conv.ConvertString(
-				string(bodyBytes),
-				converter.WithDomain(fetchURL),
-			)
-			if err != nil {
-				return string(bodyBytes), nil
-			}
-
-			maxLen := 12000
-			rMarkdown := []rune(markdown)
-			if len(rMarkdown) > maxLen {
-				markdown = string(rMarkdown[:maxLen]) + "\n\n... [content truncated]"
-			}
-
-			return markdown, nil
+			return search.ExaFetchContent(ctx, fetchURL, maxWebFetchRunes)
 		})
 	}
 
@@ -1149,6 +1138,179 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			return strings.Join(matches, "\n"), nil
 		})
 	}
+}
+
+const firefoxUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"
+
+// challengePhrases are wording from JavaScript interstitials (Cloudflare, DataDome, ...). Some are
+// everyday English ("just a moment", "attention required"), so they only count on error statuses.
+var challengePhrases = []string{
+	"just a moment",
+	"attention required",
+	"checking your browser",
+	"verifying you are human",
+	"verifying connection",
+	"enable javascript and cookies to continue",
+}
+
+// challengeTokens appear only in the challenge interstitial. The plain "challenge-platform" prefix
+// does not qualify: Bot Management and JavaScript Detections inject
+// /cdn-cgi/challenge-platform/scripts/jsd/ into ordinary pages.
+var challengeTokens = []string{"/cdn-cgi/challenge-platform/h/", "cf_chl_opt"}
+
+// challengeTitles are the <title> texts challenge pages use.
+var challengeTitles = append([]string{"verifying your connection", "please wait"}, challengePhrases...)
+
+// isBotChallenge reports an anti-bot interstitial instead of page content. On a 200 the phrases are
+// far too common ("just a moment") and the JSD script is injected into real pages, so only the
+// <title>, an interstitial-only path, or the cf-mitigated header counts.
+func isBotChallenge(status int, mitigated, body string) bool {
+	if strings.Contains(strings.ToLower(mitigated), "challenge") {
+		return true
+	}
+
+	low := strings.ToLower(body)
+
+	if status >= 400 {
+		// An error page carries no real content, so a phrase anywhere is enough, but only for the
+		// statuses challenges use: a 404 that happens to say "just a moment" stays a 404.
+		switch status {
+		case 401, 403, 429, 503:
+			return containsAny(low, challengePhrases)
+		}
+		return false
+	}
+
+	if containsAny(pageTitle(low), challengeTitles) {
+		return true
+	}
+	return len(body) < 20000 && containsAny(low, challengeTokens)
+}
+
+// pageTitle returns the lowercased text of the first <title> element.
+func pageTitle(lowBody string) string {
+	i := strings.Index(lowBody, "<title")
+	if i < 0 {
+		return ""
+	}
+	open := strings.Index(lowBody[i:], ">")
+	end := strings.Index(lowBody[i:], "</title>")
+	if open < 0 || end < open {
+		return ""
+	}
+	return strings.TrimSpace(lowBody[i+open+1 : i+end])
+}
+
+func containsAny(s string, needles []string) bool {
+	for _, n := range needles {
+		if strings.Contains(s, n) {
+			return true
+		}
+	}
+	return false
+}
+
+const maxWebFetchRunes = 12000
+
+// fetchPageDirect is the free path: the shared browser-emulating client plus HTML-to-Markdown.
+func fetchPageDirect(ctx context.Context, fetchURL string) (string, error) {
+	httpClient, err := client.DefaultPageClient()
+	if err != nil {
+		return "", fmt.Errorf("failed to create HTTP client: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "GET", fetchURL, nil)
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %w", err)
+	}
+	// Firefox UA and header order to match the client's Firefox TLS profile: a Chrome UA
+	// next to a Firefox ClientHello is itself a bot signal. Accept-Encoding is left to the
+	// transport so it decompresses gzip itself.
+	req.Header = http.Header{
+		"user-agent":                {firefoxUA},
+		"accept":                    {"text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"},
+		"accept-language":           {"en-US,en;q=0.5"},
+		"upgrade-insecure-requests": {"1"},
+		"sec-fetch-dest":            {"document"},
+		"sec-fetch-mode":            {"navigate"},
+		"sec-fetch-site":            {"none"},
+		"sec-fetch-user":            {"?1"},
+		http.HeaderOrderKey: {
+			"user-agent", "accept", "accept-language", "upgrade-insecure-requests",
+			"sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site", "sec-fetch-user",
+		},
+	}
+
+	res, err := httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("failed to fetch URL: %w", err)
+	}
+	defer res.Body.Close()
+
+	bodyBytes, err := io.ReadAll(res.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	if isBotChallenge(res.StatusCode, res.Header.Get("cf-mitigated"), string(bodyBytes)) {
+		return "", fmt.Errorf("fetch blocked by a bot challenge (HTTP %d); the page needs JavaScript to clear it, which this client cannot run (try web_fetch_exa)", res.StatusCode)
+	}
+
+	if res.StatusCode >= 400 {
+		return "", fmt.Errorf("HTTP error %d: %s", res.StatusCode, res.Status)
+	}
+
+	conv := converter.NewConverter(
+		converter.WithPlugins(
+			base.NewBasePlugin(),
+			commonmark.NewCommonmarkPlugin(),
+		),
+	)
+
+	tagsToRemove := []string{"nav", "footer", "header", "aside", "iframe", "svg"}
+	for _, tag := range tagsToRemove {
+		conv.Register.TagType(tag, converter.TagTypeRemove, converter.PriorityStandard)
+	}
+
+	markdown, err := conv.ConvertString(
+		string(bodyBytes),
+		converter.WithDomain(fetchURL),
+	)
+	if err != nil {
+		return string(bodyBytes), nil
+	}
+
+	if strings.TrimSpace(markdown) == "" {
+		return "", fmt.Errorf("fetched %s (HTTP %d) but found no readable text; the page is probably rendered by JavaScript", fetchURL, res.StatusCode)
+	}
+
+	rMarkdown := []rune(markdown)
+	if len(rMarkdown) > maxWebFetchRunes {
+		markdown = string(rMarkdown[:maxWebFetchRunes]) + "\n\n... [content truncated]"
+	}
+
+	return markdown, nil
+}
+
+// exaFetchAllowed keeps private hosts and credentialed URLs off Exa's servers; only public
+// FQDNs go out.
+func exaFetchAllowed(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.User != nil {
+		return false
+	}
+	host := u.Hostname()
+	// A single-label host is an intranet name.
+	if host == "" || !strings.Contains(host, ".") {
+		return false
+	}
+	if strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".localdomain") {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return !(ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsLinkLocalMulticast())
+	}
+	return true
 }
 
 func compileDoubleStarGlob(pattern string) (*regexp.Regexp, error) {
