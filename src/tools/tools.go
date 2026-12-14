@@ -978,14 +978,29 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 					return nil
 				}
 
-				scanner := bufio.NewScanner(f)
-				buf := make([]byte, 64*1024)
-				scanner.Buffer(buf, 1024*1024)
+				// A bufio.Scanner stops at the first line over its buffer, so one minified bundle
+				// line would hide every later line in the file. Read in fragments, keep the first
+				// maxGrepLineBytes of a long line and drop the rest.
+				reader := bufio.NewReaderSize(f, 64*1024)
 
 				lineNum := 0
-				for scanner.Scan() {
+				for {
+					fragment, isPrefix, err := reader.ReadLine()
+					if err != nil {
+						break
+					}
+					lineBytes := append([]byte(nil), fragment...)
+					for isPrefix {
+						fragment, isPrefix, err = reader.ReadLine()
+						if err != nil {
+							break
+						}
+						if room := maxGrepLineBytes - len(lineBytes); room > 0 {
+							lineBytes = append(lineBytes, fragment[:min(room, len(fragment))]...)
+						}
+					}
 					lineNum++
-					line := scanner.Text()
+					line := string(lineBytes)
 					if re.MatchString(line) {
 						matches = append(matches, fmt.Sprintf("%s:%d:%s", filePath, lineNum, line))
 						matchCount++
@@ -994,7 +1009,6 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 						}
 					}
 				}
-				_ = scanner.Err()
 				return nil
 			}
 
@@ -1147,6 +1161,9 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 		})
 	}
 }
+
+// maxGrepLineBytes caps how much of a single line grep matches against.
+const maxGrepLineBytes = 1024 * 1024
 
 const firefoxUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0"
 
