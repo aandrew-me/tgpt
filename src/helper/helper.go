@@ -1720,6 +1720,7 @@ var helpTools = []helpOption{
 	{"read_file", "Read content from a text file"},
 	{"execute_command", "Execute a shell command"},
 	{"web_fetch", "Fetch the contents of a webpage or URL"},
+	{"web_fetch_exa", "Fetch a webpage via Exa's crawler (works on bot-blocked and JavaScript pages; no API key needed)"},
 	{"write_file", "Write content to a file"},
 	{"edit_file", "Edit a file by replacing old_content with new_content"},
 	{"grep", "Search file contents using regular expressions"},

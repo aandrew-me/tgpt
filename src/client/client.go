@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	tls_client "github.com/bogdanfinn/tls-client"
@@ -44,6 +45,32 @@ func NewClient(timeoutSeconds ...int) (tls_client.HttpClient, error) {
 
 // NewClientWithOptions builds a tls-client with shared timeout, dialer, and proxy config plus caller overrides.
 func NewClientWithOptions(timeoutSeconds int, extra ...tls_client.HttpClientOption) (tls_client.HttpClient, error) {
+	return newClient(timeoutSeconds, false, extra...)
+}
+
+// NewPageClient is NewClientWithOptions for fetching pages: it follows redirects instead of
+// handing the caller a 301 with an empty body.
+func NewPageClient(timeoutSeconds int, extra ...tls_client.HttpClientOption) (tls_client.HttpClient, error) {
+	return newClient(timeoutSeconds, true, extra...)
+}
+
+var (
+	pageClientOnce sync.Once
+	pageClient     tls_client.HttpClient
+	pageClientErr  error
+)
+
+// DefaultPageClient is a shared page client, so cookies set by one fetch (cf_clearance, session
+// ids) are sent by the next. shortcut: proxy/TLS env changes need a restart, upgrade when a
+// caller has to reconfigure the client mid-run.
+func DefaultPageClient() (tls_client.HttpClient, error) {
+	pageClientOnce.Do(func() {
+		pageClient, pageClientErr = NewPageClient(15)
+	})
+	return pageClient, pageClientErr
+}
+
+func newClient(timeoutSeconds int, followRedirects bool, extra ...tls_client.HttpClientOption) (tls_client.HttpClient, error) {
 	timeout := 600
 	if timeoutSeconds > 0 {
 		timeout = timeoutSeconds
@@ -55,7 +82,7 @@ func NewClientWithOptions(timeoutSeconds int, extra ...tls_client.HttpClientOpti
 			Timeout:   15 * time.Second,
 			KeepAlive: 30 * time.Second,
 		}),
-		// Allow overriding TLS fingerprint via env; default stays Firefox_117.
+		// Allow overriding TLS fingerprint via env; default stays Firefox_148.
 		tls_client.WithClientProfile(func() profiles.ClientProfile {
 			p := profiles.Firefox_148
 			switch strings.ToLower(os.Getenv("TLS_CLIENT_PROFILE")) {
@@ -66,9 +93,12 @@ func NewClientWithOptions(timeoutSeconds int, extra ...tls_client.HttpClientOpti
 			}
 			return p
 		}()),
-		tls_client.WithNotFollowRedirects(),
 		tls_client.WithCookieJar(tls_client.NewCookieJar()),
 		// tls_client.WithInsecureSkipVerify(),
+	}
+
+	if !followRedirects {
+		options = append(options, tls_client.WithNotFollowRedirects())
 	}
 
 	proxyAddr := GetProxyURL()

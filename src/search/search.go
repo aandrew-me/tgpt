@@ -248,6 +248,114 @@ func PerformExaMCPSearch(params SearchParams, verbose bool) (string, error) {
 	return strings.TrimSpace(builder.String()), nil
 }
 
+// exaMCPEndpoint is Exa's keyless MCP server; EXA_API_KEY only raises the rate limit.
+var exaMCPEndpoint = "https://mcp.exa.ai/mcp"
+
+// ExaFetchContent reads one page through Exa's web_fetch_exa tool: Exa crawls it in its own
+// browser, so pages behind a bot challenge still come back as clean Markdown.
+func ExaFetchContent(ctx context.Context, pageURL string, maxChars int) (string, error) {
+	payload := map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "tools/call",
+		"params": map[string]interface{}{
+			"name": "web_fetch_exa",
+			"arguments": map[string]interface{}{
+				"urls":          []string{pageURL},
+				"maxCharacters": maxChars,
+			},
+		},
+	}
+
+	reqBody, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal JSON-RPC request: %w", err)
+	}
+
+	httpClient, err := client.NewClient(30)
+	if err != nil {
+		return "", fmt.Errorf("failed to create HTTP client: %w", err)
+	}
+
+	// One retry on transport errors: Exa's edge sometimes drops the connection mid-livecrawl.
+	var resp *http.Response
+	for attempt := 0; ; attempt++ {
+		req, reqErr := http.NewRequestWithContext(ctx, "POST", exaMCPEndpoint, bytes.NewReader(reqBody))
+		if reqErr != nil {
+			return "", fmt.Errorf("failed to build request: %w", reqErr)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+
+		if apiKey := os.Getenv("EXA_API_KEY"); apiKey != "" {
+			req.Header.Set("x-api-key", apiKey)
+			req.Header.Set("Authorization", "Bearer "+apiKey)
+		}
+
+		resp, err = httpClient.Do(req)
+		if err == nil {
+			break
+		}
+		if attempt == 1 {
+			return "", fmt.Errorf("request failed: %w", err)
+		}
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return "", fmt.Errorf("server error HTTP %d: %s", resp.StatusCode, string(body))
+	}
+
+	mcpResp, err := parseMCPStream(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	if mcpResp.Error != nil {
+		return "", fmt.Errorf("MCP RPC error [%d]: %s", mcpResp.Error.Code, mcpResp.Error.Message)
+	}
+	if mcpResp.Result == nil || len(mcpResp.Result.Content) == 0 {
+		return "", fmt.Errorf("no content returned for %s", pageURL)
+	}
+	if mcpResp.Result.IsError {
+		return "", fmt.Errorf("Exa fetch failed: %s", mcpResp.Result.Content[0].Text)
+	}
+
+	var builder strings.Builder
+	for _, item := range mcpResp.Result.Content {
+		if item.Type == "text" {
+			builder.WriteString(item.Text)
+		}
+	}
+	text := strings.TrimSpace(builder.String())
+	if text == "" {
+		return "", fmt.Errorf("no text returned for %s", pageURL)
+	}
+	return text, nil
+}
+
+// parseMCPStream returns the first data event of an MCP event stream.
+func parseMCPStream(body io.Reader) (*MCPResponse, error) {
+	reader := bufio.NewReaderSize(body, 1*1024*1024)
+	for {
+		line, err := reader.ReadString('\n')
+		if trimmed := strings.TrimSpace(line); strings.HasPrefix(trimmed, "data:") {
+			data := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
+			var mcpResp MCPResponse
+			if jsonErr := json.Unmarshal([]byte(data), &mcpResp); jsonErr != nil {
+				return nil, fmt.Errorf("failed to unmarshal SSE JSON payload (%d bytes): %w", len(data), jsonErr)
+			}
+			return &mcpResp, nil
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil, fmt.Errorf("stream ended before receiving 'data:' event")
+			}
+			return nil, fmt.Errorf("error reading event stream: %w", err)
+		}
+	}
+}
+
 func parseFirecrawlResultText(text string) string {
 	text = strings.TrimSpace(text)
 	if !strings.HasPrefix(text, "{") {

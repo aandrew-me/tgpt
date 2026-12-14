@@ -1,6 +1,11 @@
 package search
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -281,5 +286,53 @@ func TestFormatResultsForAITruncatesOnRuneBoundary(t *testing.T) {
 	}
 	if n := utf8.RuneCountInString(strings.TrimSuffix(got, "\n\n[Content truncated due to length...]")); n != maxTotalContent {
 		t.Fatalf("kept %d runes, want %d", n, maxTotalContent)
+	}
+}
+
+func TestExaFetchContent(t *testing.T) {
+	var gotQuery map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&gotQuery)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"# Title\\n\\nBody text\"}]}}\n\n")
+	}))
+	defer srv.Close()
+
+	oldEndpoint := exaMCPEndpoint
+	exaMCPEndpoint = srv.URL
+	t.Cleanup(func() { exaMCPEndpoint = oldEndpoint })
+
+	text, err := ExaFetchContent(context.Background(), "https://example.com/page", 500)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if text != "# Title\n\nBody text" {
+		t.Fatalf("unexpected text: %q", text)
+	}
+
+	params, _ := gotQuery["params"].(map[string]any)
+	if params["name"] != "web_fetch_exa" {
+		t.Errorf("expected the web_fetch_exa tool, got %v", params["name"])
+	}
+	args, _ := params["arguments"].(map[string]any)
+	urls, _ := args["urls"].([]any)
+	if len(urls) != 1 || urls[0] != "https://example.com/page" {
+		t.Errorf("expected the page URL to be sent, got %v", args["urls"])
+	}
+}
+
+func TestExaFetchContentReportsToolError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Error fetching URL(s): CRAWL_LIVECRAWL_TIMEOUT\"}],\"isError\":true}}\n\n")
+	}))
+	defer srv.Close()
+
+	oldEndpoint := exaMCPEndpoint
+	exaMCPEndpoint = srv.URL
+	t.Cleanup(func() { exaMCPEndpoint = oldEndpoint })
+
+	_, err := ExaFetchContent(context.Background(), "https://glassdoor.com/", 500)
+	if err == nil || !strings.Contains(err.Error(), "CRAWL_LIVECRAWL_TIMEOUT") {
+		t.Fatalf("expected the Exa error to surface, got %v", err)
 	}
 }
