@@ -875,6 +875,12 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			}
 
 			fileStr := string(data)
+			// Models send "\n" even when the file uses "\r\n", so retry with
+			// the file's own line endings and keep them in the replacement.
+			if !strings.Contains(fileStr, oldContent) && strings.Contains(fileStr, "\r\n") {
+				oldContent = toCRLF(oldContent)
+				newContent = toCRLF(newContent)
+			}
 			count := strings.Count(fileStr, oldContent)
 			if count == 0 {
 				return "", fmt.Errorf("old_content not found in %s", filePath)
@@ -1311,6 +1317,10 @@ func exaFetchAllowed(rawURL string) bool {
 		return !(ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsLinkLocalMulticast())
 	}
 	return true
+}
+
+func toCRLF(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
 }
 
 func compileDoubleStarGlob(pattern string) (*regexp.Regexp, error) {

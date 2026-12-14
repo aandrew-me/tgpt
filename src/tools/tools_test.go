@@ -767,3 +767,32 @@ func TestWebFetchExaToolBlocksPrivateURLs(t *testing.T) {
 		t.Fatalf("expected private URL refusal, got %v", err)
 	}
 }
+
+// A CRLF file (Windows checkout) edited with the LF text a model sends back
+// after read_file: old_content must still match and the file stays CRLF.
+func TestEditFileToolCRLF(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "crlf.go")
+	if err := os.WriteFile(filePath, []byte("func foo() {\r\n\treturn 1\r\n}\r\n"), 0644); err != nil {
+		t.Fatalf("failed to create test file: %v", err)
+	}
+
+	r := NewRegistry()
+	r.RegisterBuiltinTools()
+	escapedPath := strings.ReplaceAll(filePath, `\`, `\\`)
+	ctx := context.WithValue(context.Background(), AutoExecKey, true)
+
+	argsJSON := `{"path": "` + escapedPath + `", "old_content": "foo() {\n\treturn 1", "new_content": "foo() {\n\tlog()\n\treturn 2"}`
+	if _, err := r.Execute(ctx, "edit_file", argsJSON); err != nil {
+		t.Fatalf("unexpected error executing edit_file: %v", err)
+	}
+
+	readBack, err := os.ReadFile(filePath)
+	if err != nil {
+		t.Fatalf("failed to read back edited file: %v", err)
+	}
+	expected := "func foo() {\r\n\tlog()\r\n\treturn 2\r\n}\r\n"
+	if string(readBack) != expected {
+		t.Fatalf("expected %q, got %q", expected, string(readBack))
+	}
+}
