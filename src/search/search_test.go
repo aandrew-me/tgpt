@@ -1,6 +1,10 @@
 package search
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
 
 func TestParseSerpingapiResponse(t *testing.T) {
 	body := []byte(`{
@@ -253,5 +257,29 @@ func TestSofyaRequestBody(t *testing.T) {
 	}
 	if sofyaRequestBody(SearchParams{Query: "q"})["max_results"] != 5 {
 		t.Error("expected 5 results by default")
+	}
+}
+
+func TestFormatResultsForAITruncatesOnRuneBoundary(t *testing.T) {
+	results := []SearchResult{{
+		Title:   "t",
+		URL:     "https://example.com",
+		Snippet: "s",
+		Content: strings.Repeat("日", maxContentPerURL),
+	}}
+	for len(results) < 20 {
+		results = append(results, results[0])
+	}
+
+	got := formatResultsForAI(results, "query")
+
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncated output is not valid UTF-8")
+	}
+	if !strings.HasSuffix(got, "[Content truncated due to length...]") {
+		t.Fatalf("expected truncation marker, got tail %q", got[len(got)-40:])
+	}
+	if n := utf8.RuneCountInString(strings.TrimSuffix(got, "\n\n[Content truncated due to length...]")); n != maxTotalContent {
+		t.Fatalf("kept %d runes, want %d", n, maxTotalContent)
 	}
 }

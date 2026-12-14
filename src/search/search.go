@@ -1020,8 +1020,8 @@ func extractContent(pageURL string) (string, error) {
 	content := strings.TrimSpace(string(output))
 
 	// Limit content length for AI processing
-	if len(content) > maxContentPerURL {
-		content = content[:maxContentPerURL] + "..."
+	if r := []rune(content); len(r) > maxContentPerURL {
+		content = string(r[:maxContentPerURL]) + "..."
 	}
 
 	return content, nil
@@ -1051,8 +1051,8 @@ func formatResultsForAI(results []SearchResult, originalQuery string) string {
 	result := formatted.String()
 
 	// Limit total length to avoid input limits
-	if len(result) > maxTotalContent {
-		result = result[:maxTotalContent] + "\n\n[Content truncated due to length...]"
+	if r := []rune(result); len(r) > maxTotalContent {
+		result = string(r[:maxTotalContent]) + "\n\n[Content truncated due to length...]"
 	}
 
 	return result
