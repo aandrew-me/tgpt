@@ -37,4 +37,4 @@
 - Pollinations (Free) ([Models](https://image.pollinations.ai/models))
 
 ### Adding new providers
-If you want to add your own provider or any new provider, it needs to have some kind of free tier (free models / free tokens).
+If you want to add your own provider or any new provider, it needs to have some kind of permanent free tier (free models, or free tokens/requests that renew, such as daily or monthly). One-time sign-up credits that expire or run out do not count.

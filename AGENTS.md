@@ -27,6 +27,7 @@
 
 ## Conventions & Rules for Changes
 1. **Adding a Provider:**
+   - Before adding code, confirm with the user (or from the provider's docs) that the provider has a permanent free tier (free models, or free tokens/requests that renew, such as daily or monthly). One-time sign-up credits that expire or run out do not count. If this is not confirmed, ask the user before proceeding.
    - Create package under `src/providers/<name>/<name>.go`.
    - Implement the standard request builder returning `(*http.Response, error)`.
    - Register the provider name in `AvailableProviders` and the switch case in `src/providers/providers.go:NewRequest()`.
