@@ -183,6 +183,20 @@ export SEARCH_PROVIDER="searchapi"   # or pass --search-provider searchapi
 
 Site filters are sent as part of the query (`site:reddit.com ...`). The key is sent as a bearer token, never in the URL. SearchApi is also available as a built-in tool (`-t web_search_searchapi`). API reference: [https://www.searchapi.io/docs/google](https://www.searchapi.io/docs/google)
 
+## Alternative: Olostep
+
+[Olostep](https://www.olostep.com) is a web search, scraping and crawling API for AI. One call returns the results (title, URL, description and the publish date when known) and the content of each result page as markdown, so no `is-fast` binary is needed. New accounts get 500 free credits and no card is needed.
+
+1. Create an account at [https://www.olostep.com](https://www.olostep.com) and copy an API key from [the dashboard](https://www.olostep.com/dashboard/api-keys)
+2. Set the key and select the provider:
+
+```bash
+export OLOSTEP_API_KEY="your_olostep_key"
+export SEARCH_PROVIDER="olostep"   # or pass --search-provider olostep
+```
+
+Site filters are sent as a domain filter (`include_domains`), not as part of the query. Pages that don't load within 25 seconds come back with their description only. Olostep is also available as a built-in tool (`-t web_search_olostep`). API reference: [https://docs.olostep.com/features/search](https://docs.olostep.com/features/search)
+
 ## Usage Examples
 
 ### One-Shot Search (`-f`)
@@ -258,6 +272,7 @@ tgpt -ia
 - For `--search-provider sofya`, make sure `SOFYA_API_KEY` is set
 - For `--search-provider specstream`, make sure `SPECSTREAM_API_KEY` is set
 - For `--search-provider searchapi`, make sure `SEARCHAPI_API_KEY` is set
+- For `--search-provider olostep`, make sure `OLOSTEP_API_KEY` is set
 - Verify the variables are exported: `echo $TGPT_GOOGLE_API_KEY`
 
 ### "search API returned status 403" error
@@ -282,5 +297,6 @@ tgpt -ia
 - Sofya: 2 credits per search, pay as you go (free monthly credits for GitHub accounts a year or older)
 - SpecStream: $5 per 1,000 searches of up to 10 results
 - SearchApi: 100 free requests on sign-up, then paid plans
+- Olostep: 500 free credits on sign-up; a search costs 15 credits plus 1 credit per page returned with content
 - Consider upgrading to paid tier for higher limits if needed
 - The tool defaults to 3 results per query to conserve quota
