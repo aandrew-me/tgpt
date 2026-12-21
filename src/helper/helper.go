@@ -1673,6 +1673,7 @@ var helpSearchNotes = []string{
 	"Sofya requires SOFYA_API_KEY env variable.",
 	"Specstream requires SPECSTREAM_API_KEY env variable.",
 	"Searchapi requires SEARCHAPI_API_KEY env variable (free tier available).",
+	"Webrouter works without an API key; it needs uv (uvx) installed.",
 	"Parallel uses anonymous Search MCP with source excerpts; no API key or is-fast required.",
 	"See SEARCH_SETUP.md for google, serpingapi and serply: https://github.com/aandrew-me/tgpt/blob/main/SEARCH_SETUP.md",
 }
@@ -1716,6 +1717,7 @@ var helpTools = []helpOption{
 	{"web_search_sofya", "Search the web using Sofya (requires SOFYA_API_KEY env var)"},
 	{"web_search_specstream", "Search the web using SpecStream (requires SPECSTREAM_API_KEY env var)"},
 	{"web_search_searchapi", "Search the web using SearchApi (requires SEARCHAPI_API_KEY env var)"},
+	{"web_search_webrouter", "Search the web using WebRouter (no API key; needs uv installed)"},
 	{"read_directory", "List the contents of a directory"},
 	{"read_file", "Read content from a text file"},
 	{"execute_command", "Execute a shell command"},

@@ -636,6 +636,17 @@ func TestRegisterSearchapiTool(t *testing.T) {
 	}
 }
 
+func TestRegisterWebRouterTool(t *testing.T) {
+	r := NewRegistry()
+	r.RegisterBuiltinTools("web_search_webrouter")
+	if !r.Has("web_search_webrouter") {
+		t.Error("expected registry to have web_search_webrouter")
+	}
+	if r.Has("web_search_searchapi") {
+		t.Error("expected registry to NOT have web_search_searchapi")
+	}
+}
+
 func TestParallelToolSelection(t *testing.T) {
 	if parsed, ok := ParseToolList("web_search_parallel"); !ok || len(parsed) != 1 {
 		t.Fatal("Parallel tool not selectable")

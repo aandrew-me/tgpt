@@ -13,15 +13,16 @@ Web search supports multiple providers, listed below from most free (no API key,
 |---|----------|---------|-----------|------------------|
 | 1 | **Keenable** | No (optional) | Not needed | Keyless free (rate-limited per IP); optional key lifts limit to 100,000 free requests/month |
 | 2 | **Parallel** | No | Not needed | Anonymous free tier, no sign-up; excerpts returned directly |
-| 3 | **Exa** (default) | No (optional) | Not needed | Keyless free tier; optional `EXA_API_KEY` gives $10 free credits/month |
-| 4 | **Sofya** | Yes | Not needed | 2 credits/search (~$0.005); free monthly credits for GitHub accounts a year or older |
-| 5 | **SpecStream** | Yes | Not needed | $2 free credit on sign-up; $5 per 1,000 searches of up to 10 results |
-| 6 | **Serply** | Yes | For page content | 2,500 free credits (30 days); paid packs from $0.75–$2 per 1,000 searches |
-| 7 | **serpingapi** | Yes | For page content | 1,000 free searches (one-time); paid plans from $25/month |
-| 8 | **SearchApi** | Yes | For page content | 100 free requests on sign-up; paid plans from $40/month |
-| 9 | **Google Custom Search** | Yes (key + engine ID) | For page content | 100 free queries/day; $5 per 1,000 queries after |
+| 3 | **WebRouter** | No | Not needed | Keyless free; needs [uv](https://docs.astral.sh/uv/) installed (runs the open-source WebRouter CLI through `uvx`) |
+| 4 | **Exa** (default) | No (optional) | Not needed | Keyless free tier; optional `EXA_API_KEY` gives $10 free credits/month |
+| 5 | **Sofya** | Yes | Not needed | 2 credits/search (~$0.005); free monthly credits for GitHub accounts a year or older |
+| 6 | **SpecStream** | Yes | Not needed | $2 free credit on sign-up; $5 per 1,000 searches of up to 10 results |
+| 7 | **Serply** | Yes | For page content | 2,500 free credits (30 days); paid packs from $0.75–$2 per 1,000 searches |
+| 8 | **serpingapi** | Yes | For page content | 1,000 free searches (one-time); paid plans from $25/month |
+| 9 | **SearchApi** | Yes | For page content | 100 free requests on sign-up; paid plans from $40/month |
+| 10 | **Google Custom Search** | Yes (key + engine ID) | For page content | 100 free queries/day; $5 per 1,000 queries after |
 
-`is-fast` is **not** required for Keenable, Parallel, Exa, Sofya, or SpecStream: they return page content or excerpts directly. It is only used by Google Custom Search, serpingapi, Serply, and SearchApi to fetch page content, and even there search still works without it (results are passed with snippets only).
+`is-fast` is **not** required for Keenable, Parallel, WebRouter, Exa, Sofya, or SpecStream: they return page content or excerpts directly. It is only used by Google Custom Search, serpingapi, Serply, and SearchApi to fetch page content, and even there search still works without it (results are passed with snippets only).
 
 ## Keenable (no API key needed)
 
@@ -55,6 +56,19 @@ tgpt -t web_search_parallel "Find the latest Go release notes on go.dev"
 Site filters use `site:domain` in the search query. The requested result count is applied locally because anonymous Search MCP does not expose a result-limit parameter. The built-in `web_search_parallel` tool accepts `query`, optional `site_filter` (a bare domain), and optional `num_results` (default 5, maximum 20). It does not register Parallel's other MCP tools or fetch pages separately.
 
 Exa remains the default. `--search-provider` takes precedence over `SEARCH_PROVIDER`; selecting another provider or excluding this tool from an explicit `-t` list makes no Parallel requests. As with other built-in tools, `-t` without a list enables all tools, including Parallel. One-shot `-f` skips confirmation; interactive `-if` retains it. Parallel errors are surfaced without switching providers. The normal find and agent commands still require model inference access.
+
+## WebRouter (no API key needed)
+
+[WebRouter](https://github.com/Nimbleway/webrouter) is an open-source search router (Apache-2.0). tgpt runs its CLI through `uvx` as a separate process, so it needs [uv](https://docs.astral.sh/uv/) installed but no API key and no `is-fast` binary: results come back with page text, which is passed to the model directly. The first search takes a few seconds longer while `uvx` downloads WebRouter.
+
+```bash
+export SEARCH_PROVIDER="webrouter"   # or pass --search-provider webrouter
+tgpt -f "latest Go release notes"
+# Agent tool mode:
+tgpt -t web_search_webrouter "Find the latest Go release notes on go.dev"
+```
+
+The search stays keyless: tgpt starts WebRouter with a short list of environment variables (PATH, HOME, temp and locale settings, uv cache settings) and leaves out every API key you have exported. When selected, queries go to WebRouter's keyless backends (Nimble first, then other keyless providers). Site filters are passed as `--include-domain`. tgpt's proxy setting (`HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`) is passed on when it is an `http://` or `https://` proxy; WebRouter can't use a SOCKS proxy and returns an error instead.
 
 ## Exa (default, no API key needed)
 
