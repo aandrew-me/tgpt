@@ -1374,7 +1374,7 @@ func ProcessSearchWithConfirmation(userInput string, aiParams structs.Params, ve
 	case "searchapi":
 		return PerformSearchapiSearch(searchParams, verbose)
 	case "webrouter":
-		return PerformWebRouterSearch(searchParams, verbose)
+		return PerformWebRouterSearch(context.Background(), searchParams, verbose)
 	}
 
 	return PerformExaMCPSearch(searchParams, verbose)

@@ -53,16 +53,22 @@ var runWebRouterCommand = func(ctx context.Context, args []string, env []string,
 	return cmd.Output()
 }
 
+// webrouterLimit is the result count asked of the CLI and kept from its
+// answer: 5 by default, at most 20.
+func webrouterLimit(n int) int {
+	if n <= 0 {
+		return 5
+	}
+	if n > 20 {
+		return 20
+	}
+	return n
+}
+
 // webrouterArgs builds the uvx arguments. The query goes after "--", so a
 // query starting with "-" is never read as a flag.
 func webrouterArgs(params SearchParams) []string {
-	numResults := params.NumResults
-	if numResults <= 0 {
-		numResults = 5
-	}
-	if numResults > 20 {
-		numResults = 20
-	}
+	numResults := webrouterLimit(params.NumResults)
 	args := []string{
 		"--python", ">=3.11", "--from", webrouterPackage, "webrouter", "search",
 		"-n", strconv.Itoa(numResults), "--no-data-apis", "--timeout", "30",
@@ -185,15 +191,15 @@ func webrouterSearch(ctx context.Context, params SearchParams, environ []string,
 		}
 		return nil, fmt.Errorf("WebRouter search failed (run with --verbose for details)")
 	}
-	return parseWebRouterResponse(out, params.NumResults, verbose)
+	return parseWebRouterResponse(out, webrouterLimit(params.NumResults), verbose)
 }
 
 // PerformWebRouterSearch searches with WebRouter and formats the results for
 // the model. It needs no API key and no content extractor, only uv: uvx runs
 // the WebRouter CLI as a separate process with provider keys removed from its
-// environment.
-func PerformWebRouterSearch(params SearchParams, verbose bool) (string, error) {
-	results, err := webrouterSearch(context.Background(), params, os.Environ(), runtime.GOOS, client.GetProxyURL(), verbose)
+// environment. Cancelling ctx stops the uvx process.
+func PerformWebRouterSearch(ctx context.Context, params SearchParams, verbose bool) (string, error) {
+	results, err := webrouterSearch(ctx, params, os.Environ(), runtime.GOOS, client.GetProxyURL(), verbose)
 	if err != nil {
 		return "", fmt.Errorf("search failed: %v", err)
 	}
