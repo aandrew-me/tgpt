@@ -97,7 +97,7 @@ func TestNewRequestBodyFormat(t *testing.T) {
 
 	// Build request body manually (same logic as NewRequest)
 	requestInfo := RequestBody{
-		Model:  "MiniMax-M2.7",
+		Model:  "MiniMax-M3.1-Flash",
 		Stream: true,
 		Messages: []any{
 			structs.DefaultMessage{
@@ -120,7 +120,7 @@ func TestNewRequestBodyFormat(t *testing.T) {
 	assert.Nil(t, err)
 
 	// Verify structure
-	assert.Equal(t, "MiniMax-M2.7", decoded["model"])
+	assert.Equal(t, "MiniMax-M3.1-Flash", decoded["model"])
 	assert.Equal(t, true, decoded["stream"])
 
 	messages := decoded["messages"].([]interface{})
@@ -155,7 +155,7 @@ func TestNewRequestWithPrevMessages(t *testing.T) {
 	}
 
 	requestInfo := RequestBody{
-		Model:  "MiniMax-M2.7",
+		Model:  "MiniMax-M3.1-Flash",
 		Stream: true,
 		Messages: []any{
 			structs.DefaultMessage{
@@ -215,7 +215,7 @@ func TestNewRequestCustomModel(t *testing.T) {
 
 func TestModelEnvVar(t *testing.T) {
 	// Test default model
-	model := "MiniMax-M2.7"
+	model := "MiniMax-M3.1-Flash"
 	params := structs.Params{}
 
 	if params.ApiModel != "" {
@@ -223,10 +223,10 @@ func TestModelEnvVar(t *testing.T) {
 	} else if envModel := os.Getenv("MINIMAX_MODEL"); envModel != "" {
 		model = envModel
 	}
-	assert.Equal(t, "MiniMax-M2.7", model)
+	assert.Equal(t, "MiniMax-M3.1-Flash", model)
 
 	// Test params override
-	model = "MiniMax-M2.7"
+	model = "MiniMax-M3.1-Flash"
 	params = structs.Params{ApiModel: "custom-model"}
 	if params.ApiModel != "" {
 		model = params.ApiModel
@@ -352,14 +352,14 @@ func TestRequestIntegrationStreaming(t *testing.T) {
 
 func TestBuildRequestBodyTools(t *testing.T) {
 	tools := []any{map[string]any{"type": "function", "function": map[string]any{"name": "run"}}}
-	encoded, err := json.Marshal(buildRequestBody("hi", structs.Params{Tools: tools}, "MiniMax-M2.7"))
+	encoded, err := json.Marshal(buildRequestBody("hi", structs.Params{Tools: tools}, "MiniMax-M3.1-Flash"))
 	assert.NoError(t, err)
 
 	var decoded map[string]any
 	assert.NoError(t, json.Unmarshal(encoded, &decoded))
 	assert.Len(t, decoded["tools"], 1)
 
-	encoded, err = json.Marshal(buildRequestBody("hi", structs.Params{}, "MiniMax-M2.7"))
+	encoded, err = json.Marshal(buildRequestBody("hi", structs.Params{}, "MiniMax-M3.1-Flash"))
 	assert.NoError(t, err)
 	decoded = nil
 	assert.NoError(t, json.Unmarshal(encoded, &decoded))
