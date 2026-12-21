@@ -17,7 +17,7 @@ import (
 )
 
 // webrouterPackage is the WebRouter release uvx installs and runs.
-const webrouterPackage = "webrouter>=0.19,<0.20"
+const webrouterPackage = "webrouter==0.19.0"
 
 // webrouterTimeout covers the first run too, when uvx downloads WebRouter.
 const webrouterTimeout = 90 * time.Second

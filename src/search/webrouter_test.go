@@ -13,7 +13,7 @@ import (
 func TestWebRouterArgs(t *testing.T) {
 	got := webrouterArgs(SearchParams{Query: "-rf docker tutorial", NumResults: 3, SiteFilter: "reddit.com"})
 	want := []string{
-		"--python", ">=3.11", "--from", "webrouter>=0.19,<0.20", "webrouter", "search",
+		"--python", ">=3.11", "--from", "webrouter==0.19.0", "webrouter", "search",
 		"-n", "3", "--no-data-apis", "--timeout", "30",
 		"--include-domain", "reddit.com", "--", "-rf docker tutorial",
 	}
