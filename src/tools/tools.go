@@ -66,6 +66,7 @@ var AllBuiltinTools = []string{
 	"web_search_parallel",
 	"web_search_specstream",
 	"web_search_searchapi",
+	"web_search_webrouter",
 	"read_directory",
 	"read_file",
 	"execute_command",
@@ -494,6 +495,38 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			}
 			params := search.SearchParams{Query: query, NumResults: 5}
 			res, err := search.PerformSearchapiSearch(params, false)
+			if err != nil {
+				return "", fmt.Errorf("search failed: %w", err)
+			}
+			return res, nil
+		})
+	}
+
+	// web_search_webrouter
+	if shouldRegister("web_search_webrouter") {
+		r.Register(ToolSpec{
+			Type: "function",
+			Function: FunctionSpec{
+				Name:        "web_search_webrouter",
+				Description: "Search the web for up-to-date information on any topic using WebRouter (no API key required)",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"query": map[string]any{
+							"type":        "string",
+							"description": "The search query",
+						},
+					},
+					"required": []string{"query"},
+				},
+			},
+		}, func(ctx context.Context, args map[string]any) (string, error) {
+			query, _ := args["query"].(string)
+			if query == "" {
+				return "", fmt.Errorf("query parameter is required")
+			}
+			params := search.SearchParams{Query: query, NumResults: 5}
+			res, err := search.PerformWebRouterSearch(params, false)
 			if err != nil {
 				return "", fmt.Errorf("search failed: %w", err)
 			}

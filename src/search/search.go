@@ -1373,6 +1373,8 @@ func ProcessSearchWithConfirmation(userInput string, aiParams structs.Params, ve
 		return PerformSpecStreamSearch(searchParams, verbose)
 	case "searchapi":
 		return PerformSearchapiSearch(searchParams, verbose)
+	case "webrouter":
+		return PerformWebRouterSearch(searchParams, verbose)
 	}
 
 	return PerformExaMCPSearch(searchParams, verbose)
