@@ -56,7 +56,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 		os.Exit(1)
 	}
 
-	model := "MiniMax-M2.7"
+	model := "MiniMax-M3.1-Flash"
 	if params.ApiModel != "" {
 		model = params.ApiModel
 	} else if envModel := os.Getenv("MINIMAX_MODEL"); envModel != "" {

@@ -1434,7 +1434,7 @@ var providerCategories = []providerCategory{
 				"OpenAI-compatible DemonRoute API. Recognizes DEMONROUTE_API_KEY, DEMONROUTE_MODEL, DEMONROUTE_URL and DEMONROUTE_BASE_URL env vars. Default model: dr/mythomax-l2-13b. Site: https://demonroute.com",
 			}},
 			{Name: "minimax", Description: []string{
-				"Requires API key. Uses MiniMax-M2.7 model by default. Recognizes MINIMAX_API_KEY and MINIMAX_MODEL env vars. https://platform.minimaxi.com",
+				"Requires API key. Uses MiniMax-M3.1-Flash model by default. Recognizes MINIMAX_API_KEY and MINIMAX_MODEL env vars. https://platform.minimaxi.com",
 			}},
 			{Name: "morse", Description: []string{
 				"OpenAI-compatible Morse API (private, with uncensored and standard open-weight models). Recognizes MORSE_API_KEY, MORSE_MODEL, MORSE_URL and MORSE_BASE_URL env vars. Default model: z-ai/glm-5.3-flash-uncensored. Model list: https://inference.trymorse.ai/v1/models. Docs: https://trymorse.ai/inference/docs",
