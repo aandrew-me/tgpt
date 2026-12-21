@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"reflect"
 	"sort"
@@ -153,5 +154,45 @@ func TestWebRouterSearchErrors(t *testing.T) {
 	_, err = webrouterSearch(context.Background(), SearchParams{Query: "q"}, nil, "linux", "", false)
 	if err == nil || strings.Contains(err.Error(), "secret") {
 		t.Errorf("expected a fixed error message, got %v", err)
+	}
+}
+
+func TestWebRouterSearchCapsResults(t *testing.T) {
+	original := runWebRouterCommand
+	defer func() { runWebRouterCommand = original }()
+
+	var items []string
+	for i := 0; i < 25; i++ {
+		items = append(items, fmt.Sprintf(`{"url": "https://example.com/%d", "title": "t%d", "description": "d%d"}`, i, i, i))
+	}
+	body := []byte(`{"results": [` + strings.Join(items, ",") + `]}`)
+	runWebRouterCommand = func(ctx context.Context, args []string, env []string, dir string) ([]byte, error) {
+		return body, nil
+	}
+	for _, tc := range []struct{ asked, want int }{{0, 5}, {50, 20}, {3, 3}} {
+		got, err := webrouterSearch(context.Background(), SearchParams{Query: "q", NumResults: tc.asked}, nil, "linux", "", false)
+		if err != nil {
+			t.Fatalf("asked %d: unexpected error: %v", tc.asked, err)
+		}
+		if len(got) != tc.want {
+			t.Errorf("asked %d: got %d results, want %d", tc.asked, len(got), tc.want)
+		}
+	}
+}
+
+func TestWebRouterSearchHonoursCancel(t *testing.T) {
+	original := runWebRouterCommand
+	defer func() { runWebRouterCommand = original }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	runWebRouterCommand = func(ctx context.Context, args []string, env []string, dir string) ([]byte, error) {
+		if ctx.Err() == nil {
+			t.Error("the caller's cancellation did not reach the command")
+		}
+		return nil, ctx.Err()
+	}
+	if _, err := PerformWebRouterSearch(ctx, SearchParams{Query: "q"}, false); err == nil {
+		t.Error("expected an error for a cancelled search")
 	}
 }

@@ -526,7 +526,7 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 				return "", fmt.Errorf("query parameter is required")
 			}
 			params := search.SearchParams{Query: query, NumResults: 5}
-			res, err := search.PerformWebRouterSearch(params, false)
+			res, err := search.PerformWebRouterSearch(ctx, params, false)
 			if err != nil {
 				return "", fmt.Errorf("search failed: %w", err)
 			}
