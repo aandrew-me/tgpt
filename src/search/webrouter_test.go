@@ -38,12 +38,14 @@ func TestWebRouterEnvDropsKeys(t *testing.T) {
 		"PATH=/usr/bin", "HOME=/home/me", "TMPDIR=/tmp", "LANG=en_US.UTF-8",
 		"TAVILY_API_KEY=secret", "EXA_API_KEY=secret", "OPENAI_API_KEY=secret",
 		"KEENABLE_API_KEY=secret", "AI_API_KEY=secret", "Path=/ignored-off-windows",
+		"UV_DEFAULT_INDEX=https://mirror.example/simple", "UV_NATIVE_TLS=1",
 	}
 	got, err := webrouterEnv(environ, "linux", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := []string{"HOME=/home/me", "LANG=en_US.UTF-8", "PATH=/usr/bin", "TMPDIR=/tmp"}
+	want := []string{"HOME=/home/me", "LANG=en_US.UTF-8", "PATH=/usr/bin", "TMPDIR=/tmp",
+		"UV_DEFAULT_INDEX=https://mirror.example/simple", "UV_NATIVE_TLS=1"}
 	if !reflect.DeepEqual(sortedEnv(got), want) {
 		t.Errorf("unexpected env:\n got %q\nwant %q", got, want)
 	}
