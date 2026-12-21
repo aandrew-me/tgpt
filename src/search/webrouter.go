@@ -30,6 +30,9 @@ var webrouterEnvAllowlist = []string{
 	"LANG", "LC_ALL", "SYSTEMROOT", "LOCALAPPDATA", "APPDATA",
 	"XDG_CACHE_HOME", "XDG_DATA_HOME", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR",
 	"SSL_CERT_FILE", "SSL_CERT_DIR", "NO_PROXY", "no_proxy",
+	// uv's package index and TLS settings, for users behind a company mirror
+	// or with custom certificates.
+	"UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX", "UV_NATIVE_TLS",
 }
 
 // WebRouterResponse holds the parts of `webrouter search` output tgpt uses.
