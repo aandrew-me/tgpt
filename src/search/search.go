@@ -1330,17 +1330,22 @@ func ConfirmSearchExecution(params SearchParams, autoConfirm bool, isQuiet bool,
 // ProcessSearchWithConfirmation handles the full search flow with optimization and confirmation
 // inputReader is an optional function to get user input for confirmation. If nil, uses default bufio.NewReader(os.Stdin)
 func ProcessSearchWithConfirmation(userInput string, aiParams structs.Params, verbose bool, skipConfirmation bool, isQuiet bool, inputReader func() (string, error), searchProvider string) (string, error) {
-	if verbose {
+	if err := CheckSearchCredentials(searchProvider); err != nil {
+		return "", err
+	}
+	// The shared optimizer logs queries and raw model messages in verbose mode.
+	verboseOptimization := verbose && searchProvider != "contextdev"
+	if verboseOptimization {
 		fmt.Printf("DEBUG: Starting search optimization for: '%s'\n", userInput)
 	}
 
 	// Extract optimized search parameters
-	searchParams, err := ExtractSearchParams(userInput, aiParams, verbose)
+	searchParams, err := ExtractSearchParams(userInput, aiParams, verboseOptimization)
 	if err != nil {
 		return "", fmt.Errorf("failed to optimize search query: %v", err)
 	}
 
-	if verbose {
+	if verboseOptimization {
 		fmt.Printf("DEBUG: Optimized query: '%s', results: %d, site: '%s'\n",
 			searchParams.Query, searchParams.NumResults, searchParams.SiteFilter)
 	}
@@ -1375,6 +1380,8 @@ func ProcessSearchWithConfirmation(userInput string, aiParams structs.Params, ve
 		return PerformSearchapiSearch(searchParams, verbose)
 	case "webrouter":
 		return PerformWebRouterSearch(context.Background(), searchParams, verbose)
+	case "contextdev":
+		return performContextDevSearch(searchParams, verbose)
 	}
 
 	return PerformExaMCPSearch(searchParams, verbose)

@@ -17,12 +17,13 @@ Web search supports multiple providers, listed below from most free (no API key,
 | 4 | **Exa** (default) | No (optional) | Not needed | Keyless free tier; optional `EXA_API_KEY` gives $10 free credits/month |
 | 5 | **Sofya** | Yes | Not needed | 2 credits/search (~$0.005); free monthly credits for GitHub accounts a year or older |
 | 6 | **SpecStream** | Yes | Not needed | $2 free credit on sign-up; $5 per 1,000 searches of up to 10 results |
-| 7 | **Serply** | Yes | For page content | 2,500 free credits (30 days); paid packs from $0.75–$2 per 1,000 searches |
-| 8 | **serpingapi** | Yes | For page content | 1,000 free searches (one-time); paid plans from $25/month |
-| 9 | **SearchApi** | Yes | For page content | 100 free requests on sign-up; paid plans from $40/month |
-| 10 | **Google Custom Search** | Yes (key + engine ID) | For page content | 100 free queries/day; $5 per 1,000 queries after |
+| 7 | **Context.dev** | Yes | Not needed | 1,000 free credits/month; 1 credit per 10 web results, rounded up (standard pricing) |
+| 8 | **Serply** | Yes | For page content | 2,500 free credits (30 days); paid packs from $0.75–$2 per 1,000 searches |
+| 9 | **serpingapi** | Yes | For page content | 1,000 free searches (one-time); paid plans from $25/month |
+| 10 | **SearchApi** | Yes | For page content | 100 free requests on sign-up; paid plans from $40/month |
+| 11 | **Google Custom Search** | Yes (key + engine ID) | For page content | 100 free queries/day; $5 per 1,000 queries after |
 
-`is-fast` is **not** required for Keenable, Parallel, WebRouter, Exa, Sofya, or SpecStream: they return page content or excerpts directly. It is only used by Google Custom Search, serpingapi, Serply, and SearchApi to fetch page content, and even there search still works without it (results are passed with snippets only).
+`is-fast` is **not** required for Keenable, Parallel, WebRouter, Exa, Sofya, SpecStream, or Context.dev: they return page content, excerpts, or descriptions directly. It is only used by Google Custom Search, serpingapi, Serply, and SearchApi to fetch page content, and even there search still works without it (results are passed with snippets only).
 
 ## Keenable (no API key needed)
 
@@ -112,6 +113,25 @@ export SEARCH_PROVIDER="specstream"   # or pass --search-provider specstream
 
 Site filters are sent as part of the query (`site:reddit.com ...`). SpecStream is also available as a built-in tool (`-t web_search_specstream`). API reference: [https://specstream.ai/search-api](https://specstream.ai/search-api)
 
+## Context.dev (API key required)
+
+Select `contextdev` to search directly with your [Context.dev API key](https://docs.context.dev/authentication), separately from keyless WebRouter. Setting the key alone does not change the Exa default.
+
+```bash
+export CONTEXT_DEV_API_KEY="your_context_dev_key"
+tgpt -f --search-provider contextdev "Go release history on go.dev"
+```
+
+Use `--search-provider contextdev` or `SEARCH_PROVIDER=contextdev` with `-f` or `-if`. The flag takes precedence. In `-if`, review and confirm the proposed search before it runs.
+
+Searches accept up to 500 query characters and request up to 10 matches. A site filter can be a domain such as `go.dev` or an HTTP(S) URL such as `https://go.dev/doc/`, which becomes `go.dev`. Credentials, ports and IP addresses are not supported in site filters.
+
+These are standard list prices, and your plan and billing settings apply. Context.dev charges 1 credit per 10 web results, rounded up, and a search with no matches is free ([credit rules](https://docs.context.dev/account/credits.md#search-by-index), [search docs](https://docs.context.dev/search/web.md)). Free organizations receive 1,000 credits each month, and [paid plans](https://www.context.dev/pricing) list dollar prices. Burst Mode is opt-in: with it on, a synchronous request that starts above your normal concurrency limit costs twice its usual price.
+
+The model receives source descriptions as untrusted evidence alongside the question, without page fetches, Highlights, or tool calls. Context.dev is not a built-in `-t` tool. Without a key, tgpt stops before calling the model; without usable links, it skips the answer request.
+
+`--verbose` adds a provider status line without request or response details. Interactive confirmation still shows the query and filter. The separate `--log` flag still records questions and answers.
+
 ## Serply (API key required, `is-fast` for page content)
 
 [Serply](https://serply.io) returns Google results from a single API key with no search engine ID. New accounts start with 2,500 free credits (valid for 30 days) and no card; purchased credits do not expire. Page content is fetched with `is-fast`.
@@ -199,7 +219,7 @@ Then reload your shell or run `source ~/.bashrc` (or your shell config file).
 
 ## Optional: is-fast content extraction
 
-`is-fast` is only used by the SERP-only providers (Google Custom Search, serpingapi, Serply, SearchApi) to fetch page content from result URLs. The other providers (Keenable, Parallel, Exa, Sofya, SpecStream) return page content or excerpts directly and do not need it. Without `is-fast`, the SERP-only providers still return results and snippets, but skip page content extraction with warnings.
+`is-fast` is only used by the SERP-only providers (Google Custom Search, serpingapi, Serply, SearchApi) to fetch page content from result URLs. The other providers (Keenable, Parallel, Exa, Sofya, SpecStream, Context.dev) return page content, excerpts, or descriptions directly and do not need it. Without `is-fast`, the SERP-only providers still return results and snippets, but skip page content extraction with warnings.
 
 Install it from [https://github.com/Magic-JD/is-fast](https://github.com/Magic-JD/is-fast):
 
@@ -270,7 +290,7 @@ tgpt -ia
 - **User Cancellation**: Easy to cancel search before execution
 
 ### Content Processing
-- **Provider Content**: Keenable, Parallel, Exa, Sofya, and SpecStream return page content or excerpts directly
+- **Provider Content**: Keenable, Parallel, Exa, Sofya, and SpecStream return page content or excerpts directly; Context.dev returns descriptions
 - **Local Extraction**: is-fast is used only for SERP-only providers (Google, serpingapi, Serply, SearchApi)
 - **Reddit URL Optimization**: Automatically converts to old.reddit.com for better parsing  
 - **AI Synthesis**: Combines search results with markdown formatting
@@ -294,6 +314,7 @@ tgpt -ia
 - For `--search-provider sofya`, make sure `SOFYA_API_KEY` is set
 - For `--search-provider specstream`, make sure `SPECSTREAM_API_KEY` is set
 - For `--search-provider searchapi`, make sure `SEARCHAPI_API_KEY` is set
+- For `--search-provider contextdev`, make sure `CONTEXT_DEV_API_KEY` is set
 - Verify the variables are exported: `echo $TGPT_GOOGLE_API_KEY`
 
 ### "search API returned status 403" error
@@ -317,6 +338,7 @@ tgpt -ia
 - Exa: keyless free tier; optional key gives $10 free credits per month (~2,500 Lite searches)
 - Sofya: 2 credits per search, pay as you go (free monthly credits for GitHub accounts a year or older)
 - SpecStream: $5 per 1,000 searches of up to 10 results; $2 free credit on sign-up
+- Context.dev: 1,000 free credits per month; 1 credit per 10 web results, rounded up (standard pricing); zero-match searches are free
 - Serply: 2,500 free credits (valid 30 days), then purchased credits never expire
 - serpingapi: 1,000 free searches (one-time), then paid plans
 - SearchApi: 100 free requests on sign-up, then paid plans

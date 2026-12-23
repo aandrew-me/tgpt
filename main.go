@@ -21,6 +21,7 @@ import (
 	"github.com/aandrew-me/tgpt/v2/src/imagegen"
 	"github.com/aandrew-me/tgpt/v2/src/mcp"
 	"github.com/aandrew-me/tgpt/v2/src/providers"
+	"github.com/aandrew-me/tgpt/v2/src/search"
 	"github.com/aandrew-me/tgpt/v2/src/session"
 	"github.com/aandrew-me/tgpt/v2/src/structs"
 	"github.com/aandrew-me/tgpt/v2/src/tools"
@@ -410,7 +411,7 @@ func main() {
 
 	logFile := flag.String("log", "", "Filepath to log conversation to.")
 	rotateProviders := flag.String("rotate", "", "Comma-separated fallback providers (Env: AI_ROTATE_PROVIDERS)")
-	searchProvider := flag.String("search-provider", "", "Search provider: exa, google, serpingapi, serply, keenable, sofya, parallel, specstream, searchapi or webrouter (Env: SEARCH_PROVIDER)")
+	searchProvider := flag.String("search-provider", "", "Search provider: exa, google, serpingapi, serply, keenable, sofya, parallel, specstream, searchapi, webrouter or contextdev (Env: SEARCH_PROVIDER)")
 	shouldExecuteCommand := flag.Bool("y", false, "Instantly execute the shell command")
 
 	isQuiet := flag.Bool("q", false, "Gives response back without loading animation")
@@ -951,7 +952,7 @@ func main() {
 				}
 
 				// Validate search provider
-				supportedSearchProviders := map[string]bool{"google": true, "exa": true, "serpingapi": true, "serply": true, "keenable": true, "sofya": true, "parallel": true, "specstream": true, "searchapi": true, "webrouter": true, "": true}
+				supportedSearchProviders := map[string]bool{"google": true, "exa": true, "serpingapi": true, "serply": true, "keenable": true, "sofya": true, "parallel": true, "specstream": true, "searchapi": true, "webrouter": true, "contextdev": true, "": true}
 				if !supportedSearchProviders[finalSearchProvider] {
 					log.Fatal("Search provider is not valid")
 				}
@@ -974,6 +975,10 @@ func main() {
 			// Interactive Find - Interactive web search session
 			/////////////////////
 
+			if err := search.CheckSearchCredentials(finalSearchProvider); err != nil {
+				utils.PrintError(fmt.Sprintf("Search failed: %v", err))
+				return
+			}
 			bold.Print("Interactive Find mode started. Press Ctrl + C or type exit to quit.\n\n")
 
 			history := []string{}
