@@ -956,6 +956,11 @@ func main() {
 				if !supportedSearchProviders[finalSearchProvider] {
 					log.Fatal("Search provider is not valid")
 				}
+				if err := search.CheckSearchCredentials(finalSearchProvider); err != nil {
+					utils.PrintError(fmt.Sprintf("Search failed: %v", err))
+					mcpMgr.Close()
+					os.Exit(1)
+				}
 
 				extraOptions := structs.ExtraOptions{
 					IsFind:         true,
@@ -977,7 +982,8 @@ func main() {
 
 			if err := search.CheckSearchCredentials(finalSearchProvider); err != nil {
 				utils.PrintError(fmt.Sprintf("Search failed: %v", err))
-				return
+				mcpMgr.Close()
+				os.Exit(1)
 			}
 			bold.Print("Interactive Find mode started. Press Ctrl + C or type exit to quit.\n\n")
 

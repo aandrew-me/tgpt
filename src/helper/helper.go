@@ -2193,12 +2193,12 @@ func InteractiveFindSession(params structs.Params, extraOptions structs.ExtraOpt
 		if len(logFile) > 0 {
 			utils.LogToFile(input, "USER_QUERY", logFile)
 		}
-		question := input
 
 		// Use preprompt for first message
 		if len(previousMessages) == 0 && len(params.Preprompt) > 0 {
 			input = params.Preprompt + input
 		}
+		question := input
 
 		// Set up conversation context
 		params.PrevMessages = previousMessages
