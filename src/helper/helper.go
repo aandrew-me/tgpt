@@ -778,6 +778,10 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 
 	for scanner.Scan() {
 		line := scanner.Text()
+		// Before GetMainText, which turns the error into answer text for some providers.
+		if err := streamError(line); err != nil {
+			return "", nil, handleStreamError(resp, err, extraOptions.IsInteractive)
+		}
 		mainText := providers.GetMainText(line, params.Provider, input)
 		if len(mainText) > 0 {
 			displayText := mainText
@@ -788,8 +792,6 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 				fullText += displayText
 				formatter.writeText(displayText)
 			}
-		} else if err := streamError(line); err != nil {
-			return "", nil, err
 		}
 
 		var obj = "{}"
@@ -876,7 +878,10 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 				noToolsParams.Tools = nil
 				followUpOptions := extraOptions
 				followUpOptions.IsToolFollowUp = true
-				followUpText, followUpTurnMessages, _ := MakeRequestAndGetData("", noToolsParams, followUpOptions)
+				followUpText, followUpTurnMessages, err := MakeRequestAndGetData("", noToolsParams, followUpOptions)
+				if err != nil {
+					return "", nil, err
+				}
 				if len(followUpTurnMessages) > 0 {
 					return fullText + followUpText, followUpTurnMessages, nil
 				}
@@ -986,7 +991,10 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 			followUpOptions.IsToolFollowUp = true
 			followUpOptions.ToolDepth++
 
-			followUpText, followUpTurnMessages, _ := MakeRequestAndGetData("", params, followUpOptions)
+			followUpText, followUpTurnMessages, err := MakeRequestAndGetData("", params, followUpOptions)
+			if err != nil {
+				return "", nil, err
+			}
 
 			if len(followUpTurnMessages) > 0 {
 				turnMessages = append(turnMessages, followUpTurnMessages...)
@@ -1014,11 +1022,11 @@ func HandleEachPartInteractiveShell(resp *http.Response, input string, params st
 
 	for scanner.Scan() {
 		line := scanner.Text()
+		if err := streamError(line); err != nil {
+			return "", handleStreamError(resp, err, true)
+		}
 		mainText := providers.GetMainText(line, params.Provider, input)
 		if len(mainText) < 1 {
-			if err := streamError(line); err != nil {
-				return "", err
-			}
 			continue
 		}
 		fullText += mainText
@@ -1245,18 +1253,12 @@ func MakeRequestAndGetData(input string, params structs.Params, extraOptions str
 
 			if extraOptions.IsInteractiveShell || extraOptions.IsInteractiveFind {
 				result, err := HandleEachPartInteractiveShell(resp, input, params)
-				if err != nil {
-					return "", nil, handleStreamError(resp, err, isInteractive)
-				}
 				resp.Body.Close()
-				return result, nil, nil
+				return result, nil, err
 			}
 			resultText, resultMessages, err := HandleEachPart(resp, input, params, extraOptions)
-			if err != nil {
-				return "", nil, handleStreamError(resp, err, isInteractive)
-			}
 			resp.Body.Close()
-			return resultText, resultMessages, nil
+			return resultText, resultMessages, err
 		}
 
 		// --- Non-normal path (raw streaming) ---
@@ -1270,11 +1272,11 @@ func MakeRequestAndGetData(input string, params structs.Params, extraOptions str
 
 		for scanner.Scan() {
 			line := scanner.Text()
+			if err := streamError(line); err != nil {
+				return "", nil, handleStreamError(resp, err, isInteractive)
+			}
 			mainText := providers.GetMainText(line, params.Provider, input)
 			if len(mainText) < 1 {
-				if err := streamError(line); err != nil {
-					return "", nil, handleStreamError(resp, err, isInteractive)
-				}
 				continue
 			}
 			fullText += mainText
