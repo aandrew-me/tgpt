@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"errors"
 	"io"
 	stdhttp "net/http"
 	"net/http/httptest"
@@ -431,6 +432,86 @@ func TestEscapePowerShellArg(t *testing.T) {
 	}
 }
 
+// A provider can fail after it has answered 200 and sent some text. The error comes as an event of the stream.
+const failingStream = `data: {"choices":[{"delta":{"content":"partial"}}]}
+
+data: {"error":{"message":"UPSTREAM-FAILED","code":502}}
+
+data: [DONE]
+`
+
+func failingStreamServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(failingStream))
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestStreamErrorEventExitsWithError(t *testing.T) {
+	if url := os.Getenv("GO_TEST_STREAM_URL"); url != "" {
+		_, _, _ = MakeRequestAndGetData("hello", structs.Params{Provider: "openai", Url: url}, structs.ExtraOptions{
+			IsNormal:     os.Getenv("GO_TEST_STREAM_MODE") == "normal",
+			IsGetSilent:  os.Getenv("GO_TEST_STREAM_MODE") == "quiet",
+			IsGetCommand: os.Getenv("GO_TEST_STREAM_MODE") == "shell",
+		})
+		return
+	}
+
+	server := failingStreamServer(t)
+	for _, mode := range []string{"normal", "quiet", "shell"} {
+		t.Run(mode, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestStreamErrorEventExitsWithError$")
+			cmd.Env = append(os.Environ(), "GO_TEST_STREAM_URL="+server.URL, "GO_TEST_STREAM_MODE="+mode)
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+
+			var exitErr *exec.ExitError
+			if err := cmd.Run(); !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+				t.Errorf("exit = %v, want code 1", err)
+			}
+			if !strings.Contains(stderr.String(), "UPSTREAM-FAILED") {
+				t.Errorf("provider error missing from stderr: %q", stderr.String())
+			}
+		})
+	}
+}
+
+func TestInteractiveStreamErrorEventIsNotKept(t *testing.T) {
+	params := structs.Params{Provider: "openai", Url: failingStreamServer(t).URL}
+
+	for _, options := range []structs.ExtraOptions{
+		{IsNormal: true, IsInteractive: true},
+		{IsNormal: true, IsInteractiveShell: true},
+	} {
+		messages, response := GetData("hello", params, options)
+		if response != "" || len(messages) != 0 {
+			t.Errorf("a failed answer entered the history: %q, %#v", response, messages)
+		}
+	}
+}
+
+func TestStreamError(t *testing.T) {
+	for line, want := range map[string]string{
+		`data: {"error":{"message":"overloaded"}}`:                             "overloaded",
+		`data:{"error":"overloaded"}`:                                          "overloaded",
+		`data: {"choices":[{"delta":{"content":""}}],"error":null}`:            "",
+		`data: {"choices":[{"delta":{"content":"an \"error\" in the text"}}]}`: "",
+		`data: [DONE]`: "",
+		`: keep-alive`: "",
+	} {
+		got := ""
+		if err := streamError(line); err != nil {
+			got = err.Error()
+		}
+		if got != want {
+			t.Errorf("streamError(%s) = %q, want %q", line, got, want)
+		}
+	}
+}
+
 // TestHandleEachPartLargeSSELine verifies that the scanner buffer increase
 // allows processing SSE data lines that exceed the default 64KB limit.
 // Without the fix, bufio.Scanner would return bufio.ErrTooLong and silently
@@ -458,7 +539,7 @@ func TestHandleEachPartLargeSSELine(t *testing.T) {
 	}
 	extraOptions := structs.ExtraOptions{}
 
-	result, _ := HandleEachPart(resp, "test", params, extraOptions)
+	result, _, _ := HandleEachPart(resp, "test", params, extraOptions)
 
 	if !strings.Contains(result, largeContent) {
 		t.Fatalf("expected result to contain the full 80KB content, but it was truncated (got %d bytes)", len(result))
