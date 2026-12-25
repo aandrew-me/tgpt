@@ -493,6 +493,56 @@ func TestInteractiveStreamErrorEventIsNotKept(t *testing.T) {
 	}
 }
 
+// The error can also end the request that follows a tool call, at any depth.
+func TestInteractiveToolFollowUpErrorIsNotKept(t *testing.T) {
+	tools.DefaultRegistry.RegisterBuiltinTools("execute_command")
+
+	for _, depth := range []int{0, 5} {
+		requests := 0
+		server := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+			requests++
+			w.Header().Set("Content-Type", "text/event-stream")
+			if requests == 1 {
+				call := `{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"execute_command","arguments":"{\"command\":\"echo tool_ran\"}"}}]}}]}`
+				_, _ = w.Write([]byte("data: " + call + "\n\n"))
+				return
+			}
+			_, _ = w.Write([]byte(failingStream))
+		}))
+
+		params := structs.Params{Provider: "openai", Url: server.URL, Tools: tools.DefaultRegistry.GetOpenAITools()}
+		options := structs.ExtraOptions{IsNormal: true, IsInteractive: true, AutoExec: true, ToolDepth: depth}
+		text, messages, err := MakeRequestAndGetData("hello", params, options)
+		server.Close()
+
+		if requests != 2 {
+			t.Errorf("depth %d: got %d requests, want 2", depth, requests)
+		}
+		if err == nil || err.Error() != "UPSTREAM-FAILED" {
+			t.Errorf("depth %d: error = %v, want UPSTREAM-FAILED", depth, err)
+		}
+		if text != "" || len(messages) != 0 {
+			t.Errorf("depth %d: a failed turn was returned: %q, %#v", depth, text, messages)
+		}
+	}
+}
+
+// Some providers turn an error event into answer text.
+func TestStreamErrorIsReadBeforeAnswerText(t *testing.T) {
+	for _, provider := range []string{"fx", "deepseek-web"} {
+		resp := &http.Response{Body: io.NopCloser(strings.NewReader(`data: {"error":"UPSTREAM-FAILED"}`))}
+		text, _, err := HandleEachPart(resp, "hello", structs.Params{Provider: provider}, structs.ExtraOptions{IsNormal: true, IsInteractive: true})
+		if err == nil || text != "" {
+			t.Errorf("%s: got %q and error %v, want only an error", provider, text, err)
+		}
+
+		resp = &http.Response{Body: io.NopCloser(strings.NewReader(`data: {"error":"UPSTREAM-FAILED"}`))}
+		if text, err := HandleEachPartInteractiveShell(resp, "hello", structs.Params{Provider: provider}); err == nil || text != "" {
+			t.Errorf("%s, shell: got %q and error %v, want only an error", provider, text, err)
+		}
+	}
+}
+
 func TestStreamError(t *testing.T) {
 	for line, want := range map[string]string{
 		`data: {"error":{"message":"overloaded"}}`:                             "overloaded",
