@@ -64,7 +64,7 @@ func loadOrCreateID(path string) (string, error) {
 	}
 
 	// Publish the complete ID without replacing one saved by another invocation.
-	if err := os.Link(file.Name(), path); errors.Is(err, os.ErrExist) {
+	if err := publishID(file.Name(), path); errors.Is(err, os.ErrExist) {
 		return readID(path)
 	} else if err != nil {
 		return "", err

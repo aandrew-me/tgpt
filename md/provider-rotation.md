@@ -24,7 +24,11 @@ MODEL_ALIAS_OPENCODE="deepseek-v4-flash-free" \
 tgpt --rotate "anyapi,opencode" "your prompt"
 ```
 
-When a provider in the rotation is tried, tgpt checks for `MODEL_ALIAS_<PROVIDER>` and overrides `--model` with it.
+An explicit `--model` applies to every attempt. Without it, tgpt checks `MODEL_ALIAS_<PROVIDER>` during rotation before using the provider's default model.
+
+#### Credentials and endpoints
+
+`--key` and `--url` apply only to the primary provider. If you have not selected a primary provider, tgpt uses the first valid entry in the rotation. Configure fallback keys and endpoints with each provider's environment variables. Providers that support `AI_API_KEY` can still use that shared environment setting.
 
 #### Model Mapping Reference
 
@@ -35,6 +39,6 @@ See [`deepseek.json`](./deepseek.json) for an alias example.
 1. `--rotate` flag or `AI_ROTATE_PROVIDERS` env var lists providers
 2. Invalid/unregistered providers are silently skipped
 3. Each provider is tried in order
-4. On connection error or HTTP 4xx/5xx, logs the error and tries the next
-5. On success, prints normally (shows "Fell back to <provider>" after fallback)
+4. On a request setup error, connection error, or HTTP 4xx/5xx, reports the error on stderr and tries the next provider
+5. On success, writes the answer to stdout and any fallback notice to stderr
 6. If all fail, exits with the last error

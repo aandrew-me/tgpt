@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 
@@ -27,6 +26,8 @@ type RequestBody struct {
 	TopP        *float64 `json:"top_p,omitempty"`
 	Tools       []any    `json:"tools,omitempty"`
 }
+
+var apiClient = client.ProviderClient()
 
 func model(params structs.Params) string {
 	if params.ApiModel != "" {
@@ -62,7 +63,7 @@ func endpoint(params structs.Params) string {
 }
 
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
-	httpClient, err := client.NewClient()
+	httpClient, err := apiClient()
 	if err != nil {
 		return nil, fmt.Errorf("create client: %w", err)
 	}
@@ -91,7 +92,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	requestInfo.Temperature, requestInfo.TopP = params.SamplingOptions()
 	jsonRequest, err := json.Marshal(requestInfo)
 	if err != nil {
-		log.Fatal("Failed to build user request")
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 
 	req, err := http.NewRequest("POST", endpoint(params), bytes.NewBuffer(jsonRequest))
