@@ -727,7 +727,10 @@ func toolCallSlot(calls map[int]*toolCallAccumulator, delta structs.ToolCallDelt
 }
 
 // streamError returns the error a provider reports inside a stream that started with status 200.
-func streamError(line string) error {
+func streamError(line string, provider string) error {
+	if message := providers.GetError(line, provider); message != "" {
+		return errors.New(message)
+	}
 	data, ok := strings.CutPrefix(line, "data:")
 	if !ok || !strings.Contains(data, `"error"`) {
 		return nil
@@ -779,7 +782,7 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 	for scanner.Scan() {
 		line := scanner.Text()
 		// Before GetMainText, which turns the error into answer text for some providers.
-		if err := streamError(line); err != nil {
+		if err := streamError(line, params.Provider); err != nil {
 			return "", nil, handleStreamError(resp, err, extraOptions.IsInteractive)
 		}
 		mainText := providers.GetMainText(line, params.Provider, input)
@@ -1022,7 +1025,7 @@ func HandleEachPartInteractiveShell(resp *http.Response, input string, params st
 
 	for scanner.Scan() {
 		line := scanner.Text()
-		if err := streamError(line); err != nil {
+		if err := streamError(line, params.Provider); err != nil {
 			return "", handleStreamError(resp, err, true)
 		}
 		mainText := providers.GetMainText(line, params.Provider, input)
@@ -1040,7 +1043,7 @@ func HandleEachPartInteractiveShell(resp *http.Response, input string, params st
 
 	if err := scanner.Err(); err != nil {
 		fmt.Fprintln(os.Stderr, "Some error has occurred. Error:", err)
-		return "", nil
+		return "", err
 	}
 
 	return fullText, nil
@@ -1272,7 +1275,7 @@ func MakeRequestAndGetData(input string, params structs.Params, extraOptions str
 
 		for scanner.Scan() {
 			line := scanner.Text()
-			if err := streamError(line); err != nil {
+			if err := streamError(line, params.Provider); err != nil {
 				return "", nil, handleStreamError(resp, err, isInteractive)
 			}
 			mainText := providers.GetMainText(line, params.Provider, input)

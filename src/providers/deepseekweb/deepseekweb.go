@@ -393,12 +393,7 @@ type deepSeekWebStreamChunk struct {
 	} `json:"choices"`
 }
 
-// GetMainText parses SSE events from the DeepSeek web streaming response.
-func GetMainText(line string) string {
-	if strings.Contains(line, "[DONE]") {
-		return ""
-	}
-
+func eventData(line string) string {
 	obj := line
 	if strings.HasPrefix(line, "data: ") {
 		obj = strings.TrimPrefix(line, "data: ")
@@ -408,6 +403,33 @@ func GetMainText(line string) string {
 			obj = strings.TrimSpace(parts[1])
 		}
 	}
+	return obj
+}
+
+// GetError returns the error that a stream event carries, or "".
+func GetError(line string) string {
+	var d deepSeekWebStreamChunk
+	if err := json.Unmarshal([]byte(eventData(line)), &d); err != nil {
+		return ""
+	}
+	switch {
+	case d.Code != 0 && d.Msg != "":
+		return fmt.Sprintf("DeepSeek Web Error %d: %s", d.Code, d.Msg)
+	case d.Error != "":
+		return "DeepSeek Web Error: " + d.Error
+	case d.Message != "":
+		return "DeepSeek Web Error: " + d.Message
+	}
+	return ""
+}
+
+// GetMainText parses SSE events from the DeepSeek web streaming response.
+func GetMainText(line string) string {
+	if strings.Contains(line, "[DONE]") {
+		return ""
+	}
+
+	obj := eventData(line)
 
 	// Update lastParentMessageID if response message ID is present in stream metadata
 	var meta struct {
@@ -436,14 +458,8 @@ func GetMainText(line string) string {
 		return ""
 	}
 
-	if d.Code != 0 && d.Msg != "" {
-		return fmt.Sprintf("\n[DeepSeek Web Error %d: %s]\n", d.Code, d.Msg)
-	}
-	if d.Error != "" {
-		return fmt.Sprintf("\n[DeepSeek Web Error: %s]\n", d.Error)
-	}
-	if d.Message != "" {
-		return fmt.Sprintf("\n[DeepSeek Web Error: %s]\n", d.Message)
+	if errMsg := GetError(line); errMsg != "" {
+		return fmt.Sprintf("\n[%s]\n", errMsg)
 	}
 
 	if len(d.Choices) > 0 {
