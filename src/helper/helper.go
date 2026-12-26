@@ -726,7 +726,56 @@ func toolCallSlot(calls map[int]*toolCallAccumulator, delta structs.ToolCallDelt
 	return latest
 }
 
-func HandleEachPart(resp *http.Response, input string, params structs.Params, extraOptions structs.ExtraOptions) (string, []interface{}) {
+// streamError returns the error a provider reports inside a stream that started with status 200.
+func streamError(line string, provider string) error {
+	if message := providers.GetError(line, provider); message != "" {
+		return errors.New(message)
+	}
+	data, ok := strings.CutPrefix(line, "data:")
+	if !ok || !strings.Contains(data, `"error"`) {
+		return nil
+	}
+	var event struct {
+		Error any `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(data), &event); err != nil {
+		return nil
+	}
+	switch detail := event.Error.(type) {
+	case nil:
+		return nil
+	case bool:
+		if !detail {
+			return nil
+		}
+	case string:
+		if detail == "" {
+			return nil
+		}
+		return errors.New(detail)
+	case map[string]any:
+		if len(detail) == 0 {
+			return nil
+		}
+		if message, _ := detail["message"].(string); message != "" {
+			return errors.New(message)
+		}
+	}
+	text, _ := json.Marshal(event.Error)
+	return errors.New(string(text))
+}
+
+// handleStreamError reports the error and, like an HTTP error, ends the program unless a chat is open.
+func handleStreamError(resp *http.Response, err error, isInteractive bool) error {
+	resp.Body.Close()
+	fmt.Fprintln(os.Stderr, "\nSome error has occurred. Error:", err)
+	if !isInteractive {
+		os.Exit(1)
+	}
+	return err
+}
+
+func HandleEachPart(resp *http.Response, input string, params structs.Params, extraOptions structs.ExtraOptions) (string, []interface{}, error) {
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 32*1024), 1024*1024)
 	formatter := newStreamFormatter(params.Provider)
@@ -739,6 +788,10 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 
 	for scanner.Scan() {
 		line := scanner.Text()
+		// Before GetMainText, which turns the error into answer text for some providers.
+		if err := streamError(line, params.Provider); err != nil {
+			return "", nil, handleStreamError(resp, err, extraOptions.IsInteractive)
+		}
 		mainText := providers.GetMainText(line, params.Provider, input)
 		if len(mainText) > 0 {
 			displayText := mainText
@@ -831,7 +884,7 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 
 			// Terminal follow-up: never process tool calls again.
 			if extraOptions.ToolDepth >= 5 && extraOptions.IsToolFollowUp {
-				return fullText, nil
+				return fullText, nil, nil
 			}
 
 			if extraOptions.ToolDepth >= 5 {
@@ -840,15 +893,18 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 				noToolsParams.Tools = nil
 				followUpOptions := extraOptions
 				followUpOptions.IsToolFollowUp = true
-				followUpText, followUpTurnMessages, _ := MakeRequestAndGetData("", noToolsParams, followUpOptions)
+				followUpText, followUpTurnMessages, err := MakeRequestAndGetData("", noToolsParams, followUpOptions)
+				if err != nil {
+					return "", nil, err
+				}
 				if len(followUpTurnMessages) > 0 {
-					return fullText + followUpText, followUpTurnMessages
+					return fullText + followUpText, followUpTurnMessages, nil
 				}
 				finalAssistantMsg := structs.DefaultMessage{
 					Role:    "assistant",
 					Content: followUpText,
 				}
-				return fullText + followUpText, []any{finalAssistantMsg}
+				return fullText + followUpText, []any{finalAssistantMsg}, nil
 			}
 
 			turnMessages := make([]any, 0)
@@ -950,11 +1006,14 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 			followUpOptions.IsToolFollowUp = true
 			followUpOptions.ToolDepth++
 
-			followUpText, followUpTurnMessages, _ := MakeRequestAndGetData("", params, followUpOptions)
+			followUpText, followUpTurnMessages, err := MakeRequestAndGetData("", params, followUpOptions)
+			if err != nil {
+				return "", nil, err
+			}
 
 			if len(followUpTurnMessages) > 0 {
 				turnMessages = append(turnMessages, followUpTurnMessages...)
-				return fullText + followUpText, turnMessages
+				return fullText + followUpText, turnMessages, nil
 			}
 
 			finalAssistantMsg := structs.DefaultMessage{
@@ -963,21 +1022,25 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 			}
 			turnMessages = append(turnMessages, finalAssistantMsg)
 
-			return fullText + followUpText, turnMessages
+			return fullText + followUpText, turnMessages, nil
 		}
 	}
 
-	return fullText, nil
+	return fullText, nil, nil
 }
 
-func HandleEachPartInteractiveShell(resp *http.Response, input string, params structs.Params) string {
+func HandleEachPartInteractiveShell(resp *http.Response, input string, params structs.Params) (string, error) {
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 32*1024), 1024*1024)
 	formatter := newInteractiveFormatter(params.Provider)
 	fullText := ""
 
 	for scanner.Scan() {
-		mainText := providers.GetMainText(scanner.Text(), params.Provider, input)
+		line := scanner.Text()
+		if err := streamError(line, params.Provider); err != nil {
+			return "", handleStreamError(resp, err, true)
+		}
+		mainText := providers.GetMainText(line, params.Provider, input)
 		if len(mainText) < 1 {
 			continue
 		}
@@ -992,10 +1055,10 @@ func HandleEachPartInteractiveShell(resp *http.Response, input string, params st
 
 	if err := scanner.Err(); err != nil {
 		fmt.Fprintln(os.Stderr, "Some error has occurred. Error:", err)
-		return ""
+		return "", err
 	}
 
-	return fullText
+	return fullText, nil
 }
 
 func printConnectionErrorMsg(err error) {
@@ -1204,13 +1267,13 @@ func MakeRequestAndGetData(input string, params structs.Params, extraOptions str
 			}
 
 			if extraOptions.IsInteractiveShell || extraOptions.IsInteractiveFind {
-				result := HandleEachPartInteractiveShell(resp, input, params)
+				result, err := HandleEachPartInteractiveShell(resp, input, params)
 				resp.Body.Close()
-				return result, nil, nil
+				return result, nil, err
 			}
-			resultText, resultMessages := HandleEachPart(resp, input, params, extraOptions)
+			resultText, resultMessages, err := HandleEachPart(resp, input, params, extraOptions)
 			resp.Body.Close()
-			return resultText, resultMessages, nil
+			return resultText, resultMessages, err
 		}
 
 		// --- Non-normal path (raw streaming) ---
@@ -1223,7 +1286,11 @@ func MakeRequestAndGetData(input string, params structs.Params, extraOptions str
 		fullText := ""
 
 		for scanner.Scan() {
-			mainText := providers.GetMainText(scanner.Text(), params.Provider, input)
+			line := scanner.Text()
+			if err := streamError(line, params.Provider); err != nil {
+				return "", nil, handleStreamError(resp, err, isInteractive)
+			}
+			mainText := providers.GetMainText(line, params.Provider, input)
 			if len(mainText) < 1 {
 				continue
 			}

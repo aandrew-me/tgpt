@@ -213,8 +213,7 @@ type StreamChunk struct {
 	Message string `json:"message,omitempty"`
 }
 
-// GetMainText parses server-sent events from the fx.sh gateway stream.
-func GetMainText(line string) string {
+func parseChunk(line string) (chunk StreamChunk, err error) {
 	obj := line
 	if strings.HasPrefix(line, "message: ") {
 		obj = strings.TrimPrefix(line, "message: ")
@@ -232,16 +231,35 @@ func GetMainText(line string) string {
 		}
 	}
 
-	var chunk StreamChunk
-	if err := json.Unmarshal([]byte(obj), &chunk); err != nil {
+	err = json.Unmarshal([]byte(obj), &chunk)
+	return chunk, err
+}
+
+// GetMainText parses server-sent events from the fx.sh gateway stream.
+func GetMainText(line string) string {
+	if errMsg := GetError(line); errMsg != "" {
+		return fmt.Sprintf("\n[%s]\n", errMsg)
+	}
+	if chunk, err := parseChunk(line); err == nil && chunk.Type == "text-delta" {
+		return chunk.Delta
+	}
+	return ""
+}
+
+// GetError returns the error that a stream event carries, or "".
+func GetError(line string) string {
+	chunk, err := parseChunk(line)
+	if err != nil || chunk.Type == "text-delta" {
 		return ""
 	}
 
-	if chunk.Type == "text-delta" {
-		return chunk.Delta
+	isError := chunk.Type == "error" || chunk.Type == "invalid_request_error"
+	// In any other event, "error": false and "error": {} report no error.
+	if fields, ok := chunk.Error.(map[string]any); !isError && (chunk.Error == false || (ok && len(fields) == 0)) {
+		return ""
 	}
 
-	if chunk.Type == "error" || chunk.Type == "invalid_request_error" || chunk.Error != nil {
+	if isError || chunk.Error != nil {
 		var errMsg string
 		switch e := chunk.Error.(type) {
 		case string:
@@ -260,8 +278,11 @@ func GetMainText(line string) string {
 				errMsg = fmt.Sprintf("%v", chunk.Error)
 			}
 		}
+		if errMsg == "" && isError {
+			errMsg = chunk.Type
+		}
 		if errMsg != "" {
-			return fmt.Sprintf("\n[fx error: %s]\n", errMsg)
+			return "fx error: " + errMsg
 		}
 	}
 

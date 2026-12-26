@@ -129,23 +129,25 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	return client.Do(req)
 }
 
-func GetMainText(line string) string {
-	if len(line) < 6 || !strings.HasPrefix(line, "data:") {
-		return ""
+func parseChunk(line string) (data StreamChunk) {
+	if raw, ok := strings.CutPrefix(line, "data:"); ok && json.Unmarshal([]byte(raw), &data) != nil {
+		return StreamChunk{}
 	}
-	raw := strings.TrimSpace(line[5:])
-	if raw == "" || raw == "{}" {
-		return ""
-	}
+	return data
+}
 
-	var data StreamChunk
-	if err := json.Unmarshal([]byte(raw), &data); err != nil {
-		return ""
-	}
-
+// GetError returns the error that a stream event carries, or "".
+func GetError(line string) string {
+	data := parseChunk(line)
 	if data.ErrNo != 0 && data.ErrMsg != "" && data.ErrMsg != "succ" {
-		return fmt.Sprintf("\nQAI Error: %s\n", data.ErrMsg)
+		return "QAI Error: " + data.ErrMsg
 	}
+	return ""
+}
 
-	return data.Text
+func GetMainText(line string) string {
+	if errMsg := GetError(line); errMsg != "" {
+		return "\n" + errMsg + "\n"
+	}
+	return parseChunk(line).Text
 }

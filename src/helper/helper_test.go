@@ -2,6 +2,7 @@ package helper
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	stdhttp "net/http"
 	"net/http/httptest"
@@ -491,6 +492,154 @@ func TestEscapePowerShellArg(t *testing.T) {
 	}
 }
 
+// A provider can fail after it has answered 200 and sent some text. The error comes as an event of the stream.
+const failingStream = `data: {"choices":[{"delta":{"content":"partial"}}]}
+
+data: {"error":{"message":"UPSTREAM-FAILED","code":502}}
+
+data: [DONE]
+`
+
+func failingStreamServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(failingStream))
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestStreamErrorEventExitsWithError(t *testing.T) {
+	if url := os.Getenv("GO_TEST_STREAM_URL"); url != "" {
+		_, _, _ = MakeRequestAndGetData("hello", structs.Params{Provider: "openai", Url: url}, structs.ExtraOptions{
+			IsNormal:     os.Getenv("GO_TEST_STREAM_MODE") == "normal",
+			IsGetSilent:  os.Getenv("GO_TEST_STREAM_MODE") == "quiet",
+			IsGetCommand: os.Getenv("GO_TEST_STREAM_MODE") == "shell",
+		})
+		return
+	}
+
+	server := failingStreamServer(t)
+	for _, mode := range []string{"normal", "quiet", "shell"} {
+		t.Run(mode, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestStreamErrorEventExitsWithError$")
+			cmd.Env = append(os.Environ(), "GO_TEST_STREAM_URL="+server.URL, "GO_TEST_STREAM_MODE="+mode)
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+
+			var exitErr *exec.ExitError
+			if err := cmd.Run(); !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+				t.Errorf("exit = %v, want code 1", err)
+			}
+			if !strings.Contains(stderr.String(), "UPSTREAM-FAILED") {
+				t.Errorf("provider error missing from stderr: %q", stderr.String())
+			}
+		})
+	}
+}
+
+func TestInteractiveStreamErrorEventIsNotKept(t *testing.T) {
+	params := structs.Params{Provider: "openai", Url: failingStreamServer(t).URL}
+
+	for _, options := range []structs.ExtraOptions{
+		{IsNormal: true, IsInteractive: true},
+		{IsNormal: true, IsInteractiveShell: true},
+	} {
+		messages, response := GetData("hello", params, options)
+		if response != "" || len(messages) != 0 {
+			t.Errorf("a failed answer entered the history: %q, %#v", response, messages)
+		}
+	}
+}
+
+// The error can also end the request that follows a tool call, at any depth.
+func TestInteractiveToolFollowUpErrorIsNotKept(t *testing.T) {
+	tools.DefaultRegistry.RegisterBuiltinTools("execute_command")
+
+	for _, depth := range []int{0, 5} {
+		requests := 0
+		server := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+			requests++
+			w.Header().Set("Content-Type", "text/event-stream")
+			if requests == 1 {
+				call := `{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"execute_command","arguments":"{\"command\":\"echo tool_ran\"}"}}]}}]}`
+				_, _ = w.Write([]byte("data: " + call + "\n\n"))
+				return
+			}
+			_, _ = w.Write([]byte(failingStream))
+		}))
+
+		params := structs.Params{Provider: "openai", Url: server.URL, Tools: tools.DefaultRegistry.GetOpenAITools()}
+		options := structs.ExtraOptions{IsNormal: true, IsInteractive: true, AutoExec: true, ToolDepth: depth}
+		text, messages, err := MakeRequestAndGetData("hello", params, options)
+		server.Close()
+
+		if requests != 2 {
+			t.Errorf("depth %d: got %d requests, want 2", depth, requests)
+		}
+		if err == nil || err.Error() != "UPSTREAM-FAILED" {
+			t.Errorf("depth %d: error = %v, want UPSTREAM-FAILED", depth, err)
+		}
+		if text != "" || len(messages) != 0 {
+			t.Errorf("depth %d: a failed turn was returned: %q, %#v", depth, text, messages)
+		}
+	}
+}
+
+// Some providers have their own error events, which GetMainText turns into answer text.
+func TestStreamErrorIsReadBeforeAnswerText(t *testing.T) {
+	for _, tc := range []struct{ provider, line string }{
+		{"fx", `data: {"error":"UPSTREAM-FAILED"}`},
+		{"fx", `data: {"type":"invalid_request_error","message":"UPSTREAM-FAILED"}`},
+		{"deepseek-web", `data: {"error":"UPSTREAM-FAILED"}`},
+		{"deepseek-web", `data: {"code":40300,"msg":"UPSTREAM-FAILED","data":null}`},
+		{"qai", `data: {"errNo":1,"errMsg":"UPSTREAM-FAILED"}`},
+	} {
+		params := structs.Params{Provider: tc.provider}
+		resp := &http.Response{Body: io.NopCloser(strings.NewReader(tc.line))}
+		text, _, err := HandleEachPart(resp, "hello", params, structs.ExtraOptions{IsNormal: true, IsInteractive: true})
+		if err == nil || !strings.Contains(err.Error(), "UPSTREAM-FAILED") || text != "" {
+			t.Errorf("%s: got %q and error %v, want only an error", tc.line, text, err)
+		}
+
+		resp = &http.Response{Body: io.NopCloser(strings.NewReader(tc.line))}
+		if text, err := HandleEachPartInteractiveShell(resp, "hello", params); err == nil || text != "" {
+			t.Errorf("%s, shell: got %q and error %v, want only an error", tc.line, text, err)
+		}
+	}
+}
+
+func TestInteractiveShellReturnsReadError(t *testing.T) {
+	tooLong := "data: " + strings.Repeat("x", 1024*1024)
+	resp := &http.Response{Body: io.NopCloser(strings.NewReader(tooLong))}
+	if _, err := HandleEachPartInteractiveShell(resp, "hello", structs.Params{Provider: "openai"}); err == nil {
+		t.Error("a failed read was reported as success")
+	}
+}
+
+func TestStreamError(t *testing.T) {
+	for line, want := range map[string]string{
+		`data: {"error":{"message":"overloaded"}}`:                             "overloaded",
+		`data:{"error":"overloaded"}`:                                          "overloaded",
+		`data: {"choices":[{"delta":{"content":""}}],"error":null}`:            "",
+		`data: {"choices":[{"delta":{"content":"an \"error\" in the text"}}]}`: "",
+		`data: {"choices":[{"delta":{"content":"ok"}}],"error":{ }}`:           "",
+		`data: {"error":" "}`:                                                  " ",
+		`data: {"error":{"code":502}}`:                                         `{"code":502}`,
+		`data: [DONE]`:                                                         "",
+		`: keep-alive`:                                                         "",
+	} {
+		got := ""
+		if err := streamError(line, "openai"); err != nil {
+			got = err.Error()
+		}
+		if got != want {
+			t.Errorf("streamError(%s) = %q, want %q", line, got, want)
+		}
+	}
+}
+
 // TestHandleEachPartLargeSSELine verifies that the scanner buffer increase
 // allows processing SSE data lines that exceed the default 64KB limit.
 // Without the fix, bufio.Scanner would return bufio.ErrTooLong and silently
@@ -518,7 +667,7 @@ func TestHandleEachPartLargeSSELine(t *testing.T) {
 	}
 	extraOptions := structs.ExtraOptions{}
 
-	result, _ := HandleEachPart(resp, "test", params, extraOptions)
+	result, _, _ := HandleEachPart(resp, "test", params, extraOptions)
 
 	if !strings.Contains(result, largeContent) {
 		t.Fatalf("expected result to contain the full 80KB content, but it was truncated (got %d bytes)", len(result))

@@ -136,6 +136,20 @@ func GetMainText(line string, provider string, input string) string {
 	}
 }
 
+// GetError returns the error in a stream event, for the providers whose error events have their own format.
+func GetError(line string, provider string) string {
+	switch provider {
+	case "deepseek-web":
+		return deepseekweb.GetError(line)
+	case "fx":
+		return fx.GetError(line)
+	case "qai":
+		return qai.GetError(line)
+	default:
+		return ""
+	}
+}
+
 func NewRequest(input string, params structs.Params, extraOptions structs.ExtraOptions) (*http.Response, error) {
 	provider := params.Provider
 	if provider == "" {
