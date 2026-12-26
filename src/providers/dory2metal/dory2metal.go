@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
+	neturl "net/url"
 	"os"
 	"strings"
 
 	http "github.com/bogdanfinn/fhttp"
+	tls_client "github.com/bogdanfinn/tls-client"
 
 	"github.com/aandrew-me/tgpt/v2/src/client"
 	"github.com/aandrew-me/tgpt/v2/src/structs"
@@ -23,7 +26,13 @@ type RequestBody struct {
 }
 
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
-	client, err := client.NewClient()
+	url := endpoint(params)
+
+	var options []tls_client.HttpClientOption
+	if isLoopback(url) {
+		options = append(options, tls_client.WithProxyUrl("")) // keep local requests on this machine
+	}
+	client, err := client.NewClientWithOptions(0, options...)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +84,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 		return nil, fmt.Errorf("failed to build the request: %w", err)
 	}
 
-	req, err := http.NewRequest("POST", endpoint(params), bytes.NewBuffer(jsonRequest))
+	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonRequest))
 	if err != nil {
 		return nil, err
 	}
@@ -103,6 +112,15 @@ func endpoint(params structs.Params) string {
 		url = "http://localhost:8427/v1/chat/completions"
 	}
 	return url
+}
+
+func isLoopback(rawURL string) bool {
+	u, err := neturl.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }
 
 func GetMainText(line string) (mainText string) {
