@@ -153,3 +153,9 @@ func TestNewRequestBodyFormat(t *testing.T) {
 		})
 	}
 }
+
+func TestNewRequestReturnsErrorForInvalidURL(t *testing.T) {
+	resp, err := NewRequest("Hello", structs.Params{Url: "http://localhost:8427/%zz"})
+	require.Error(t, err)
+	assert.Nil(t, resp)
+}
