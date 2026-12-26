@@ -2,7 +2,7 @@ package providers
 
 import (
 	"fmt"
-	"os"
+	"strings"
 
 	"github.com/aandrew-me/tgpt/v2/src/providers/aihorde"
 	"github.com/aandrew-me/tgpt/v2/src/providers/aitopia"
@@ -51,6 +51,20 @@ func IsValidProvider(name string) bool {
 		}
 	}
 	return false
+}
+
+// Rotation returns valid provider names once each, in configured order.
+func Rotation(config string) []string {
+	var list []string
+	seen := make(map[string]bool)
+	for _, name := range strings.Split(config, ",") {
+		name = strings.TrimSpace(name)
+		if name != "" && !seen[name] && IsValidProvider(name) {
+			seen[name] = true
+			list = append(list, name)
+		}
+	}
+	return list
 }
 
 func SupportsTools(provider string) bool {
@@ -156,8 +170,7 @@ func NewRequest(input string, params structs.Params, extraOptions structs.ExtraO
 		provider = "opencode"
 	}
 	if !IsValidProvider(provider) {
-		fmt.Fprintln(os.Stderr, "Invalid provider")
-		os.Exit(1)
+		return nil, fmt.Errorf("invalid provider %q", provider)
 	}
 
 	switch provider {

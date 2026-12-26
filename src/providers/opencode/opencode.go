@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
-	"log"
 	"math/big"
 	"os"
 	"regexp"
@@ -55,6 +54,11 @@ type RequestBody struct {
 	ToolChoice    string         `json:"tool_choice,omitempty"`
 	StreamOptions *StreamOptions `json:"stream_options,omitempty"`
 }
+
+var apiClient = client.ProviderClient(
+	tls_client.WithClientProfile(bunProfile()),
+	tls_client.WithForceHttp1(),
+)
 
 // bunProfile matches Bun/BoringSSL HTTP/1.1 TLS fingerprint; browser/Go/Node TLS fingerprints get 429 from OpenCode.
 func bunProfile() profiles.ClientProfile {
@@ -250,14 +254,9 @@ func buildRequestBody(model, input string, params structs.Params) RequestBody {
 }
 
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
-	httpClient, err := client.NewClientWithOptions(
-		0,
-		tls_client.WithClientProfile(bunProfile()),
-		tls_client.WithForceHttp1(),
-	)
+	httpClient, err := apiClient()
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create client: %w", err)
 	}
 
 	model := "deepseek-v4.1-flash-free"
@@ -289,12 +288,12 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	jsonRequest, err := json.Marshal(requestInfo)
 
 	if err != nil {
-		log.Fatal("Failed to build user request")
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 
 	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonRequest))
 	if err != nil {
-		log.Fatal("Some error has occured.\nError:", err)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")

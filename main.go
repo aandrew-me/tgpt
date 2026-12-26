@@ -51,26 +51,46 @@ func (f *toolsFlagValue) String() string {
 }
 
 func (f *toolsFlagValue) Set(s string) error {
-	f.enabled = true
-	if s == "true" || s == "1" || s == "" {
+	if s == "true" || s == "1" {
+		f.enabled = true
 		return nil
 	}
 	if s == "false" || s == "0" {
 		f.enabled = false
 		return nil
 	}
-	parts := strings.Split(s, ",")
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			f.toolNames = append(f.toolNames, p)
-		}
+	names, ok := tools.ParseToolList(s)
+	if !ok {
+		return fmt.Errorf("invalid tool list %q (use --tools -- before a literal prompt)", s)
 	}
+	f.enabled = true
+	f.toolNames = append(f.toolNames, names...)
 	return nil
 }
 
 func (f *toolsFlagValue) IsBoolFlag() bool {
 	return true
+}
+
+// A trailing token may be the prompt. Require a known tool or tool prefix
+// before treating punctuation as evidence of a misspelled selection.
+func looksLikeToolList(value string) bool {
+	if !strings.ContainsAny(value, "_,") || strings.ContainsAny(value, " \t\r\n") {
+		return false
+	}
+	for name := range strings.SplitSeq(strings.ToLower(value), ",") {
+		if name == "all" || tools.IsBuiltinTool(name) {
+			return true
+		}
+		if prefix, _, ok := strings.Cut(name, "_"); ok {
+			for _, tool := range tools.AllBuiltinTools {
+				if strings.HasPrefix(tool, prefix+"_") {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // normalizeToolsFlagArgs rewrites `-t <tool_list>` / `--tools <tool_list>` into
@@ -104,7 +124,12 @@ func normalizeToolsFlagArgs(fs *flag.FlagSet, args []string) []string {
 			continue
 		}
 		if (name == "t" || name == "tools") && i+1 < len(args) {
-			if _, ok := tools.ParseToolList(args[i+1]); ok {
+			// Do not turn a misspelled list into an unrestricted -t and
+			// silently consume the intended prompt as a second positional.
+			next := args[i+1]
+			_, valid := tools.ParseToolList(next)
+			looksLikeList := !strings.HasPrefix(next, "-") && (i+2 < len(args) || looksLikeToolList(next))
+			if valid || looksLikeList {
 				out = append(out, arg+"="+args[i+1])
 				i++
 				continue
@@ -564,6 +589,14 @@ func main() {
 		rotateStr = os.Getenv("AI_ROTATE_PROVIDERS")
 	}
 
+	// Resolve the same primary for tool support, search optimization,
+	// and chat when the rotation list is the only provider selection.
+	if !*isImage && finalProvider == "" && rotateStr != "" {
+		if list := providers.Rotation(rotateStr); len(list) > 0 {
+			finalProvider = list[0]
+		}
+	}
+
 	finalSearchProvider := *searchProvider
 	if finalSearchProvider == "" {
 		finalSearchProvider = os.Getenv("SEARCH_PROVIDER")
@@ -947,7 +980,7 @@ func main() {
 				if trimmedPrompt == "" {
 					utils.PrintError("You need to provide some text")
 					utils.PrintError(`Example: tgpt -f "What is the latest news about AI?"`)
-					return
+					os.Exit(1)
 				}
 
 				// Validate search provider
@@ -963,10 +996,14 @@ func main() {
 					AutoExec:       *shouldExecuteCommand,
 				}
 
-				helper.SearchQuery(trimmedPrompt, mainParams, extraOptions, *isQuiet, *logFile)
+				if err := helper.SearchQuery(trimmedPrompt, mainParams, extraOptions, *isQuiet, *logFile); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(1)
+				}
 			} else {
 				utils.PrintError("You need to provide some text")
 				utils.PrintError(`Example: tgpt -f "What is the latest news about AI?"`)
+				os.Exit(1)
 			}
 
 		case *isInteractiveFind:

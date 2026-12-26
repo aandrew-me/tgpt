@@ -48,6 +48,8 @@ type WebRouterResponse struct {
 // runWebRouterCommand runs uvx and returns its stdout. Tests replace it.
 var runWebRouterCommand = func(ctx context.Context, args []string, env []string, dir string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "uvx", args...)
+	// A child of uvx may hold the output pipes open after uvx exits.
+	cmd.WaitDelay = 250 * time.Millisecond
 	cmd.Env = env
 	cmd.Dir = dir
 	return cmd.Output()
@@ -183,7 +185,10 @@ func webrouterSearch(ctx context.Context, params SearchParams, environ []string,
 			return nil, fmt.Errorf("WebRouter needs uv: install it from https://docs.astral.sh/uv/ so that uvx is on PATH")
 		}
 		if ctx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("WebRouter search timed out")
+			return nil, fmt.Errorf("WebRouter search timed out: %w", ctx.Err())
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
 		var exitErr *exec.ExitError
 		if verbose && errors.As(err, &exitErr) {
@@ -201,7 +206,7 @@ func webrouterSearch(ctx context.Context, params SearchParams, environ []string,
 func PerformWebRouterSearch(ctx context.Context, params SearchParams, verbose bool) (string, error) {
 	results, err := webrouterSearch(ctx, params, os.Environ(), runtime.GOOS, client.GetProxyURL(), verbose)
 	if err != nil {
-		return "", fmt.Errorf("search failed: %v", err)
+		return "", err
 	}
 	return formatResultsForAI(results, params.Query), nil
 }
