@@ -94,6 +94,8 @@ If you installed using a package manager (Homebrew, Pacman, Scoop, Chocolatey, G
 
 ## [Usage](./md/usage.md) 
 
+For `-f` and `-if`, see [web search setup](./SEARCH_SETUP.md). Exa is the default; [Context.dev](./SEARCH_SETUP.md#contextdev-api-key-required) requires explicit selection and `CONTEXT_DEV_API_KEY`.
+
 ## Uninstalling
 If you installed with the install script, you can execute the following command to remove the tgpt executable
 ```
