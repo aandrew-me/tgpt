@@ -13,6 +13,7 @@ import (
 	"github.com/aandrew-me/tgpt/v2/src/providers/deepseek"
 	"github.com/aandrew-me/tgpt/v2/src/providers/deepseekweb"
 	"github.com/aandrew-me/tgpt/v2/src/providers/demonroute"
+	"github.com/aandrew-me/tgpt/v2/src/providers/dory2metal"
 	"github.com/aandrew-me/tgpt/v2/src/providers/fx"
 	"github.com/aandrew-me/tgpt/v2/src/providers/gemini"
 	"github.com/aandrew-me/tgpt/v2/src/providers/groq"
@@ -41,7 +42,7 @@ import (
 )
 
 var AvailableProviders = []string{
-	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "fx", "isou", "gemini", "groq", "kado", "kilocode", "koboldai", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "qai", "rapidmlx", "runcrate", "synap", "trustedrouter",
+	"anyapi", "aihorde", "aitopia", "atlascloud", "apiroute", "cheaperinference", "deepseek", "deepseek-web", "demonroute", "dory2metal", "fx", "isou", "gemini", "groq", "kado", "kilocode", "koboldai", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "powerbrain", "qai", "rapidmlx", "runcrate", "synap", "trustedrouter",
 }
 
 func IsValidProvider(name string) bool {
@@ -58,7 +59,7 @@ func SupportsTools(provider string) bool {
 		provider = "opencode"
 	}
 	switch provider {
-	case "anyapi", "atlascloud", "apiroute", "cheaperinference", "deepseek", "demonroute", "gemini", "groq", "kado", "kilocode", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "rapidmlx", "runcrate", "synap", "trustedrouter":
+	case "anyapi", "atlascloud", "apiroute", "cheaperinference", "deepseek", "demonroute", "dory2metal", "gemini", "groq", "kado", "kilocode", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "rapidmlx", "runcrate", "synap", "trustedrouter":
 		return true
 	default:
 		return false
@@ -85,6 +86,8 @@ func GetMainText(line string, provider string, input string) string {
 		return deepseekweb.GetMainText(line)
 	case "demonroute":
 		return demonroute.GetMainText(line)
+	case "dory2metal":
+		return dory2metal.GetMainText(line)
 	case "fx":
 		return fx.GetMainText(line)
 	case "isou":
@@ -179,6 +182,8 @@ func NewRequest(input string, params structs.Params, extraOptions structs.ExtraO
 		return deepseekweb.NewRequest(input, params)
 	case "demonroute":
 		return demonroute.NewRequest(input, params)
+	case "dory2metal":
+		return dory2metal.NewRequest(input, params)
 	case "fx":
 		return fx.NewRequest(input, params)
 	case "gemini":
