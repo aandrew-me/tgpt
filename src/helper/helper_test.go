@@ -527,19 +527,34 @@ func TestInteractiveToolFollowUpErrorIsNotKept(t *testing.T) {
 	}
 }
 
-// Some providers turn an error event into answer text.
+// Some providers have their own error events, which GetMainText turns into answer text.
 func TestStreamErrorIsReadBeforeAnswerText(t *testing.T) {
-	for _, provider := range []string{"fx", "deepseek-web"} {
-		resp := &http.Response{Body: io.NopCloser(strings.NewReader(`data: {"error":"UPSTREAM-FAILED"}`))}
-		text, _, err := HandleEachPart(resp, "hello", structs.Params{Provider: provider}, structs.ExtraOptions{IsNormal: true, IsInteractive: true})
-		if err == nil || text != "" {
-			t.Errorf("%s: got %q and error %v, want only an error", provider, text, err)
+	for _, tc := range []struct{ provider, line string }{
+		{"fx", `data: {"error":"UPSTREAM-FAILED"}`},
+		{"fx", `data: {"type":"invalid_request_error","message":"UPSTREAM-FAILED"}`},
+		{"deepseek-web", `data: {"error":"UPSTREAM-FAILED"}`},
+		{"deepseek-web", `data: {"code":40300,"msg":"UPSTREAM-FAILED","data":null}`},
+		{"qai", `data: {"errNo":1,"errMsg":"UPSTREAM-FAILED"}`},
+	} {
+		params := structs.Params{Provider: tc.provider}
+		resp := &http.Response{Body: io.NopCloser(strings.NewReader(tc.line))}
+		text, _, err := HandleEachPart(resp, "hello", params, structs.ExtraOptions{IsNormal: true, IsInteractive: true})
+		if err == nil || !strings.Contains(err.Error(), "UPSTREAM-FAILED") || text != "" {
+			t.Errorf("%s: got %q and error %v, want only an error", tc.line, text, err)
 		}
 
-		resp = &http.Response{Body: io.NopCloser(strings.NewReader(`data: {"error":"UPSTREAM-FAILED"}`))}
-		if text, err := HandleEachPartInteractiveShell(resp, "hello", structs.Params{Provider: provider}); err == nil || text != "" {
-			t.Errorf("%s, shell: got %q and error %v, want only an error", provider, text, err)
+		resp = &http.Response{Body: io.NopCloser(strings.NewReader(tc.line))}
+		if text, err := HandleEachPartInteractiveShell(resp, "hello", params); err == nil || text != "" {
+			t.Errorf("%s, shell: got %q and error %v, want only an error", tc.line, text, err)
 		}
+	}
+}
+
+func TestInteractiveShellReturnsReadError(t *testing.T) {
+	tooLong := "data: " + strings.Repeat("x", 1024*1024)
+	resp := &http.Response{Body: io.NopCloser(strings.NewReader(tooLong))}
+	if _, err := HandleEachPartInteractiveShell(resp, "hello", structs.Params{Provider: "openai"}); err == nil {
+		t.Error("a failed read was reported as success")
 	}
 }
 
@@ -553,7 +568,7 @@ func TestStreamError(t *testing.T) {
 		`: keep-alive`: "",
 	} {
 		got := ""
-		if err := streamError(line); err != nil {
+		if err := streamError(line, "openai"); err != nil {
 			got = err.Error()
 		}
 		if got != want {
