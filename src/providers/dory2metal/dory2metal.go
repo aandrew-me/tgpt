@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 
@@ -26,8 +25,7 @@ type RequestBody struct {
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	client, err := client.NewClient()
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+		return nil, err
 	}
 
 	model := "dory2-4b"
@@ -74,12 +72,12 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 
 	jsonRequest, err := json.Marshal(requestInfo)
 	if err != nil {
-		log.Fatal("Failed to build user request")
+		return nil, fmt.Errorf("failed to build the request: %w", err)
 	}
 
 	req, err := http.NewRequest("POST", endpoint(params), bytes.NewBuffer(jsonRequest))
 	if err != nil {
-		log.Fatal("Some error has occured.\nError:", err)
+		return nil, err
 	}
 
 	req.Header.Set("Content-Type", "application/json")
