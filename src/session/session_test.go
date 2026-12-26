@@ -1,6 +1,8 @@
 package session
 
 import (
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +55,7 @@ func TestSaveAndLoadRoundtrip(t *testing.T) {
 			},
 		},
 		structs.ToolMessage{
+			Provider:   "openai",
 			Role:       "tool",
 			ToolCallID: "call_123",
 			Name:       "read_file",
@@ -90,7 +93,7 @@ func TestSaveAndLoadRoundtrip(t *testing.T) {
 	}
 
 	m2, ok := loaded[2].(structs.ToolMessage)
-	if !ok || m2.ToolCallID != "call_123" || m2.Content != "package main" {
+	if !ok || m2.Provider != "openai" || m2.ToolCallID != "call_123" || m2.Content != "package main" {
 		t.Errorf("m2 mismatch: %+v", loaded[2])
 	}
 
@@ -179,5 +182,31 @@ func TestExtractHistory(t *testing.T) {
 	history := ExtractHistory(messages)
 	if len(history) != 2 || history[0] != "first prompt" || history[1] != "second prompt" {
 		t.Fatalf("unexpected history: %#v", history)
+	}
+}
+
+func TestSavePreservesLegacyCreationTime(t *testing.T) {
+	setupTestDir(t)
+	path, err := filePath("legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.WriteFile(path, []byte("{\n  \"name\": \"legacy\",\n  \"created_at\": \"2024-01-01T00:00:00Z\",\n  \"messages\": []\n}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	msg := structs.DefaultMessage{Role: "user", Content: strings.Repeat("x", 65536)}
+	if err := Save("legacy", []any{msg}); err != nil {
+		t.Fatal(err)
+	}
+	if !creationTime(path).Equal(original) {
+		t.Error("creation time changed")
+	}
+	if err := Save("legacy", []any{make(chan int)}); err == nil {
+		t.Fatal("expected encoding error")
+	}
+	got, err := Load("legacy")
+	if err != nil || len(got) != 1 || got[0] != msg {
+		t.Fatalf("failed save damaged session: %v", err)
 	}
 }

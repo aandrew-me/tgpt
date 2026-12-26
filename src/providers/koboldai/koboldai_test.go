@@ -2,8 +2,9 @@ package koboldai
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/aandrew-me/tgpt/v2/src/structs"
@@ -11,31 +12,28 @@ import (
 )
 
 func TestRequest(t *testing.T) {
-	resp, err := NewRequest("What is 1+1", structs.Params{
-		Provider:    "koboldai",
-		Temperature: "0.5",
-		Top_p:       "0.5",
-		Max_length:  "300",
-	})
-
+	for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+		t.Setenv(key, "")
+	}
+	const event = "data: {\"token\":\"two\"}"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
+		var body map[string]any
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		assert.Equal(t, "What is 1+1", body["prompt"])
+		_, _ = io.WriteString(w, event)
+	}))
+	defer server.Close()
+	resp, err := NewRequest("What is 1+1", structs.Params{Provider: "koboldai", Url: server.URL})
 	if err != nil {
-		t.Fatalf("NewRequest returned an error: %v", err)
-
+		t.Fatal(err)
 	}
-
-	if resp == nil {
-		t.Fatalf("NewRequest returned a nil response")
-	}
-
-	body, _ := io.ReadAll(resp.Body)
-
-	assert := assert.New(t)
-
-	fmt.Println("Statuscode:", resp.StatusCode)
-	fmt.Println("Response:", string(body))
-
-	assert.Nil(err, "Error should be Nil")
-	assert.Equal(200, resp.StatusCode, "Response status code should be 200")
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "two", GetMainText(string(body)))
 }
 
 func TestRequestBodyUsesSamplingOptions(t *testing.T) {

@@ -23,6 +23,8 @@ type RequestBody struct {
 	SafetyIdentifier string   `json:"safety_identifier,omitempty"`
 }
 
+var apiClient = client.ProviderClient()
+
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	model := "gpt-4.1"
 	if params.ApiModel != "" {
@@ -63,7 +65,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 
 // ChatCompletion sends a streaming request with the resolved URL, model, and API key.
 func ChatCompletion(input string, params structs.Params, safetyIdentifier string) (*http.Response, error) {
-	client, err := client.NewClient()
+	client, err := apiClient()
 	if err != nil {
 		return nil, err
 	}

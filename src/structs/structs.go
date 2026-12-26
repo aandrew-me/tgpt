@@ -81,6 +81,8 @@ type CommonResponse struct {
 }
 
 type ToolMessage struct {
+	// Local session metadata, removed before dispatch to a provider.
+	Provider   string `json:"tgpt_provider,omitempty"`
 	Role       string `json:"role"`
 	ToolCallID string `json:"tool_call_id"`
 	Name       string `json:"name"`
@@ -88,6 +90,7 @@ type ToolMessage struct {
 }
 
 type AssistantToolCallMessage struct {
+	Provider  string     `json:"tgpt_provider,omitempty"`
 	Role      string     `json:"role"`
 	Content   any        `json:"content"`
 	ToolCalls []ToolCall `json:"tool_calls"`
@@ -110,4 +113,6 @@ type ImageParams struct {
 type DefaultMessage struct {
 	Content string `json:"content"`
 	Role    string `json:"role"`
+	// Local owner of an answer produced with access to private tool history.
+	Provider string `json:"tgpt_provider,omitempty"`
 }

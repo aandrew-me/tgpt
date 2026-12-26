@@ -131,6 +131,20 @@ var confirmAction = func(prompt string) (bool, error) {
 	return bubbletea.ConfirmMenu(prompt, true)
 }
 
+var confirmRead = bubbletea.ConfirmMenu
+
+func confirmFileRead(path string) (bool, string, error) {
+	if path == "" {
+		return false, "Missing file path.", nil
+	}
+	// A missing terminal also selects the default. Never grant a read implicitly.
+	ok, err := confirmRead(fmt.Sprintf("Read %q and send its contents to the requesting provider?", path), false)
+	if errors.Is(err, bubbletea.ErrCanceled) || (err == nil && !ok) {
+		return false, "File read declined.", nil
+	}
+	return ok && err == nil, "", err
+}
+
 func confirmFileWrite(filePath string, appendMode bool) (bool, string, error) {
 	displayPath := filePath
 	if !filepath.IsAbs(filePath) {
@@ -184,7 +198,7 @@ func confirmFileWrite(filePath string, appendMode bool) (bool, string, error) {
 // contains the cancellation message that should be returned as the tool's
 // result without running the handler at all.
 func PreConfirm(ctx context.Context, name string, argsJSON string) (bool, string, error) {
-	if autoExec, _ := ctx.Value(AutoExecKey).(bool); autoExec {
+	if autoExec, _ := ctx.Value(AutoExecKey).(bool); autoExec && name != "read_file" {
 		return true, "", nil
 	}
 
@@ -194,6 +208,9 @@ func PreConfirm(ctx context.Context, name string, argsJSON string) (bool, string
 	}
 
 	switch name {
+	case "read_file":
+		filePath, _ := args["path"].(string)
+		return confirmFileRead(filePath)
 	case "execute_command":
 		cmdStr, _ := args["command"].(string)
 		confirmed, err := confirmAction(fmt.Sprintf("\nExecute tool shell command: `%s` ?", cmdStr))
@@ -626,6 +643,11 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			filePath, _ := args["path"].(string)
 			if filePath == "" {
 				return "", fmt.Errorf("path parameter is required")
+			}
+			if confirmed, _ := ctx.Value(ConfirmedKey).(bool); !confirmed {
+				if ok, msg, err := confirmFileRead(filePath); !ok {
+					return msg, err
+				}
 			}
 			content, err := os.ReadFile(filePath)
 			if err != nil {

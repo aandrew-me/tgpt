@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"strconv"
@@ -264,8 +263,7 @@ var (
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	httpClient, err := client.NewClient()
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create client: %w", err)
 	}
 
 	token := params.ApiKey
@@ -298,9 +296,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	}
 
 	if token == "" {
-		fmt.Fprintln(os.Stderr, "Error: deepseek-web requires a user token from chat.deepseek.com.")
-		fmt.Fprintln(os.Stderr, "Set DEEPSEEK_WEB_TOKEN environment variable or pass --key <userToken>.")
-		os.Exit(1)
+		return nil, fmt.Errorf("deepseek-web requires a user token via --key or DEEPSEEK_WEB_TOKEN")
 	}
 
 	baseUrl := params.Url
@@ -354,13 +350,13 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 
 	jsonRequest, err := json.Marshal(completionBody)
 	if err != nil {
-		log.Fatal("Failed to build user request")
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 
 	completionUrl := baseUrl + "/api/v0/chat/completion"
 	req, err := http.NewRequest("POST", completionUrl, bytes.NewBuffer(jsonRequest))
 	if err != nil {
-		log.Fatal("Some error has occurred.\nError:", err)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -534,5 +530,3 @@ func GetMainText(line string) string {
 
 	return ""
 }
-
-

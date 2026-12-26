@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 
@@ -23,11 +22,12 @@ type RequestBody struct {
 	Tools       []any    `json:"tools,omitempty"`
 }
 
+var apiClient = client.ProviderClient()
+
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
-	client, err := client.NewClient()
+	client, err := apiClient()
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create client: %w", err)
 	}
 
 	model := "openai/gpt-4o-mini"
@@ -45,8 +45,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 		apiKey = os.Getenv("AI_API_KEY")
 	}
 	if apiKey == "" {
-		fmt.Fprintln(os.Stderr, "AnyAPI requires an API key. Set ANYAPI_API_KEY env var or use --key")
-		os.Exit(1)
+		return nil, fmt.Errorf("AnyAPI requires an API key. Set ANYAPI_API_KEY env var or use --key")
 	}
 
 	messages := make([]any, 0, len(params.PrevMessages)+2)
@@ -78,12 +77,12 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 
 	jsonRequest, err := json.Marshal(requestInfo)
 	if err != nil {
-		log.Fatal("Failed to build user request")
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 
 	req, err := http.NewRequest("POST", "https://api.anyapi.ai/v1/chat/completions", bytes.NewBuffer(jsonRequest))
 	if err != nil {
-		log.Fatal("Some error has occured.\nError:", err)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
