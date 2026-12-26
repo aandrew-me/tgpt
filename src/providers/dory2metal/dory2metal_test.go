@@ -69,10 +69,15 @@ func TestEndpoint(t *testing.T) {
 	assert.Equal(t, "http://localhost:9002/override", endpoint(params))
 }
 
-func TestNewRequestBodyFormat(t *testing.T) {
+func clearProxyEnv(t *testing.T) {
+	t.Helper()
 	for _, name := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
 		t.Setenv(name, "")
 	}
+}
+
+func TestNewRequestBodyFormat(t *testing.T) {
+	clearProxyEnv(t)
 
 	tests := []struct {
 		name          string
@@ -155,7 +160,9 @@ func TestNewRequestBodyFormat(t *testing.T) {
 }
 
 func TestNewRequestReturnsErrorForInvalidURL(t *testing.T) {
+	clearProxyEnv(t)
+
 	resp, err := NewRequest("Hello", structs.Params{Url: "http://localhost:8427/%zz"})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "%zz")
 	assert.Nil(t, resp)
 }
