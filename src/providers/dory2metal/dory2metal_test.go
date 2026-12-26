@@ -192,13 +192,17 @@ func TestNewRequestProxy(t *testing.T) {
 
 func TestIsLoopback(t *testing.T) {
 	for url, want := range map[string]bool{
-		"http://localhost:8427/v1":  true,
-		"http://127.0.0.1:8427/v1":  true,
-		"http://[::1]:8427/v1":      true,
-		"http://192.168.1.10:8427":  false,
-		"https://dory.example/v1":   false,
-		"http://localhost.example/": false,
-		"http://localhost:8427/%zz": false,
+		"http://localhost:8427/v1":       true,
+		"http://LOCALHOST:8427/v1":       true,
+		"http://localhost.:8427/v1":      true,
+		"http://127.0.0.1:8427/v1":       true,
+		"http://[::1]:8427/v1":           true,
+		"http://[::1%25lo0]:8427/v1":     true,
+		"http://192.168.1.10:8427":       false,
+		"http://[fe80::1%25en0]:8427/v1": false,
+		"https://dory.example/v1":        false,
+		"http://localhost.example/":      false,
+		"http://localhost:8427/%zz":      false,
 	} {
 		assert.Equal(t, want, isLoopback(url), url)
 	}

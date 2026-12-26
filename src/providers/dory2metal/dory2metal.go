@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"net"
+	"net/netip"
 	neturl "net/url"
 	"os"
 	"strings"
@@ -119,8 +119,12 @@ func isLoopback(rawURL string) bool {
 	if err != nil {
 		return false
 	}
-	host := u.Hostname()
-	return host == "localhost" || net.ParseIP(host).IsLoopback()
+	host := strings.TrimSuffix(u.Hostname(), ".")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host) // unlike net.ParseIP, it reads IPv6 zones
+	return err == nil && addr.IsLoopback()
 }
 
 func GetMainText(line string) (mainText string) {
