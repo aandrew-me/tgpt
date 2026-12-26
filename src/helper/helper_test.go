@@ -565,8 +565,10 @@ func TestStreamError(t *testing.T) {
 		`data: {"choices":[{"delta":{"content":""}}],"error":null}`:            "",
 		`data: {"choices":[{"delta":{"content":"an \"error\" in the text"}}]}`: "",
 		`data: {"choices":[{"delta":{"content":"ok"}}],"error":{ }}`:           "",
-		`data: [DONE]`: "",
-		`: keep-alive`: "",
+		`data: {"error":" "}`:                                                  " ",
+		`data: {"error":{"code":502}}`:                                         `{"code":502}`,
+		`data: [DONE]`:                                                         "",
+		`: keep-alive`:                                                         "",
 	} {
 		got := ""
 		if err := streamError(line, "openai"); err != nil {

@@ -736,26 +736,33 @@ func streamError(line string, provider string) error {
 		return nil
 	}
 	var event struct {
-		Error json.RawMessage `json:"error"`
+		Error any `json:"error"`
 	}
 	if err := json.Unmarshal([]byte(data), &event); err != nil {
 		return nil
 	}
-	switch strings.Join(strings.Fields(string(event.Error)), "") {
-	case "", "null", "false", `""`, "{}":
+	switch detail := event.Error.(type) {
+	case nil:
 		return nil
+	case bool:
+		if !detail {
+			return nil
+		}
+	case string:
+		if detail == "" {
+			return nil
+		}
+		return errors.New(detail)
+	case map[string]any:
+		if len(detail) == 0 {
+			return nil
+		}
+		if message, _ := detail["message"].(string); message != "" {
+			return errors.New(message)
+		}
 	}
-	var detail struct {
-		Message string `json:"message"`
-	}
-	if err := json.Unmarshal(event.Error, &detail); err == nil && detail.Message != "" {
-		return errors.New(detail.Message)
-	}
-	var text string
-	if err := json.Unmarshal(event.Error, &text); err == nil {
-		return errors.New(text)
-	}
-	return errors.New(string(event.Error))
+	text, _ := json.Marshal(event.Error)
+	return errors.New(string(text))
 }
 
 // handleStreamError reports the error and, like an HTTP error, ends the program unless a chat is open.
