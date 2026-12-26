@@ -166,3 +166,40 @@ func TestNewRequestReturnsErrorForInvalidURL(t *testing.T) {
 	require.ErrorContains(t, err, "%zz")
 	assert.Nil(t, resp)
 }
+
+func TestNewRequestProxy(t *testing.T) {
+	clearProxyEnv(t)
+
+	answer := func(status int) *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+	proxy, local := answer(http.StatusBadGateway), answer(http.StatusOK)
+	t.Setenv("HTTP_PROXY", proxy.URL)
+
+	resp, err := NewRequest("Hello", structs.Params{Url: local.URL})
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	resp, err = NewRequest("Hello", structs.Params{Url: "http://dory.example/v1/chat/completions"})
+	assert.Nil(t, resp)
+	assert.ErrorContains(t, err, "502", "the proxy's answer")
+}
+
+func TestIsLoopback(t *testing.T) {
+	for url, want := range map[string]bool{
+		"http://localhost:8427/v1":  true,
+		"http://127.0.0.1:8427/v1":  true,
+		"http://[::1]:8427/v1":      true,
+		"http://192.168.1.10:8427":  false,
+		"https://dory.example/v1":   false,
+		"http://localhost.example/": false,
+		"http://localhost:8427/%zz": false,
+	} {
+		assert.Equal(t, want, isLoopback(url), url)
+	}
+}
