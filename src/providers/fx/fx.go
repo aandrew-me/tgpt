@@ -253,12 +253,13 @@ func GetError(line string) string {
 		return ""
 	}
 
-	// "error": false and "error": {} report no error.
-	if fields, ok := chunk.Error.(map[string]any); chunk.Error == false || (ok && len(fields) == 0) {
-		chunk.Error = nil
+	isError := chunk.Type == "error" || chunk.Type == "invalid_request_error"
+	// In any other event, "error": false and "error": {} report no error.
+	if fields, ok := chunk.Error.(map[string]any); !isError && (chunk.Error == false || (ok && len(fields) == 0)) {
+		return ""
 	}
 
-	if chunk.Type == "error" || chunk.Type == "invalid_request_error" || chunk.Error != nil {
+	if isError || chunk.Error != nil {
 		var errMsg string
 		switch e := chunk.Error.(type) {
 		case string:
@@ -276,6 +277,9 @@ func GetError(line string) string {
 			} else if chunk.Error != nil {
 				errMsg = fmt.Sprintf("%v", chunk.Error)
 			}
+		}
+		if errMsg == "" && isError {
+			errMsg = chunk.Type
 		}
 		if errMsg != "" {
 			return "fx error: " + errMsg
