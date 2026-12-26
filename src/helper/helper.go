@@ -1405,6 +1405,9 @@ var providerCategories = []providerCategory{
 			{Name: "aitopia", Description: []string{
 				"Free provider, uses gpt-4o-mini model.",
 			}},
+			{Name: "dory2metal", Description: []string{
+				"dory2-metal server: NVIDIA's Dory2.0-4B on the GPU of an Apple Silicon Mac. Runs locally at http://localhost:8427/v1/chat/completions and needs no API key. Recognizes DORY2_METAL_API_KEY, DORY2_METAL_MODEL, DORY2_METAL_URL and DORY2_METAL_BASE_URL env vars. Default model: dory2-4b; dory2-4b-k1 (fastest) to dory2-4b-k4 (best) set how often the model loops over each token.",
+			}},
 			{Name: "fx", Description: []string{
 				"Free provider using fx.sh gateway. Default model: zai/glm-5.2. Site: https://fx.sh/",
 			}},
