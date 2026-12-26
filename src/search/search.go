@@ -1529,14 +1529,15 @@ func callLLMForOptimization(prompt string, aiParams structs.Params) (string, err
 
 	// Process the response body
 	scanner := bufio.NewScanner(resp.Body)
-	fullText := ""
+	scanner.Buffer(make([]byte, 32*1024), 1024*1024)
+	var fullText strings.Builder
 
 	for scanner.Scan() {
 		mainText := providers.GetMainText(scanner.Text(), aiParams.Provider, prompt)
 		if len(mainText) < 1 {
 			continue
 		}
-		fullText += mainText
+		fullText.WriteString(mainText)
 	}
 
 	if err := scanner.Err(); err != nil {
@@ -1544,7 +1545,7 @@ func callLLMForOptimization(prompt string, aiParams structs.Params) (string, err
 	}
 
 	// Return the full response - parsing will be handled by the new robust functions
-	return strings.TrimSpace(fullText), nil
+	return strings.TrimSpace(fullText.String()), nil
 }
 
 // applySimpleFilters applies basic pattern-based filters to search parameters
@@ -1600,7 +1601,7 @@ func parseStructuredResponse(response string, verbose bool) (SearchParams, error
 	start := strings.Index(response, "SEARCH_JSON_START")
 	end := strings.Index(response, "SEARCH_JSON_END")
 
-	if start == -1 || end == -1 {
+	if start == -1 || end < start+len("SEARCH_JSON_START") {
 		if verbose {
 			fmt.Printf("DEBUG: Structured delimiters not found in response\n")
 		}

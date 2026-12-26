@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWebRouterArgs(t *testing.T) {
@@ -192,7 +195,89 @@ func TestWebRouterSearchHonoursCancel(t *testing.T) {
 		}
 		return nil, ctx.Err()
 	}
-	if _, err := PerformWebRouterSearch(ctx, SearchParams{Query: "q"}, false); err == nil {
-		t.Error("expected an error for a cancelled search")
+	if _, err := PerformWebRouterSearch(ctx, SearchParams{Query: "q"}, false); !errors.Is(err, context.Canceled) {
+		t.Errorf("expected a cancelled search, got %v", err)
+	}
+}
+
+func TestWebRouterInheritedPipes(t *testing.T) {
+	// Use this test binary as a stand-in for uvx and its worker.
+	switch os.Getenv("TGPT_TEST_UVX") {
+	case "worker":
+		for i := 0; i < 300; i++ {
+			if _, err := os.Stat("stop"); err == nil {
+				_ = os.WriteFile("stopped", nil, 0600)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return
+	case "parent":
+		child := exec.Command(os.Getenv("TGPT_TEST_WORKER"), "-test.run=^TestWebRouterInheritedPipes$")
+		child.Env = append(os.Environ(), "TGPT_TEST_UVX=worker")
+		child.Stdout, child.Stderr = os.Stdout, os.Stderr
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile("ready", nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		_ = child.Wait()
+		return
+	}
+	dir := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "uvx"
+	if filepath.Ext(exe) == ".exe" {
+		name += ".exe"
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, name), data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("TGPT_TEST_WORKER", exe)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := runWebRouterCommand(ctx, []string{"-test.run=^TestWebRouterInheritedPipes$"}, append(os.Environ(), "TGPT_TEST_UVX=parent"), dir)
+		done <- err
+	}()
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "ready")); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("worker failed to start: %v", err)
+		case <-ctx.Done():
+			t.Fatal("worker startup timed out")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	defer func() {
+		_ = os.WriteFile(filepath.Join(dir, "stop"), nil, 0600)
+		for i := 0; i < 100; i++ {
+			if _, err := os.Stat(filepath.Join(dir, "stopped")); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("cancellation succeeded unexpectedly")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("child kept output pipes open after cancellation")
 	}
 }

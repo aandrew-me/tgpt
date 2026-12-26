@@ -3,7 +3,6 @@ package koboldai
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 
@@ -16,6 +15,8 @@ import (
 type Response struct {
 	Token string `json:"token"`
 }
+
+var apiClient = client.ProviderClient()
 
 // newRequestBody builds the generate request body. The sampling values default
 // to 0.5 and are replaced by --temperature / --top_p when the user sets them.
@@ -47,21 +48,22 @@ func newRequestBody(input string, params structs.Params) string {
 }
 
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
-	client, err := client.NewClient()
+	client, err := apiClient()
 
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create client: %w", err)
 	}
 
 	data := strings.NewReader(newRequestBody(input, params))
 
-	req, err := http.NewRequest("POST", "https://koboldai-koboldcpp-tiefighter.hf.space/api/extra/generate/stream", data)
+	endpoint := params.Url
+	if endpoint == "" {
+		endpoint = "https://koboldai-koboldcpp-tiefighter.hf.space/api/extra/generate/stream"
+	}
+	req, err := http.NewRequest("POST", endpoint, data)
 
 	if err != nil {
-		fmt.Println("\nSome error has occurred.")
-		fmt.Println("Error:", err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 	// Setting all the required headers
 	req.Header.Set("Content-Type", "application/json")

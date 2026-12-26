@@ -150,6 +150,17 @@ func TestGetToolsSystemPrompt(t *testing.T) {
 	}
 }
 
+func TestToolDepthLimitUsesFallbackParser(t *testing.T) {
+	resp := &http.Response{Body: io.NopCloser(strings.NewReader("plain text answer\n"))}
+	params := structs.Params{Provider: "openai"}
+	opts := structs.ExtraOptions{ToolDepth: 5, IsGetWhole: true}
+
+	got, _, err := handleStream(resp, "hello", params, opts, "aihorde")
+	if err != nil || got != "plain text answer" {
+		t.Fatalf("fallback answer = %q, err = %v", got, err)
+	}
+}
+
 func TestToolDepthLimitClearsToolsAndReturnsResponse(t *testing.T) {
 	var receivedToolsField string
 	server := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {

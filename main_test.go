@@ -38,17 +38,29 @@ func TestNormalizeToolsFlagArgs(t *testing.T) {
 			wantPos:     []string{"What files are here?"},
 		},
 		{
+			name:        "underscore in a single prompt",
+			args:        []string{"-t", "snake_case"},
+			wantToolsOn: true,
+			wantPos:     []string{"snake_case"},
+		},
+		{
+			name:        "commas in a single prompt",
+			args:        []string{"--tools", "1,2,3"},
+			wantToolsOn: true,
+			wantPos:     []string{"1,2,3"},
+		},
+		{
 			name:        "tools flag followed directly by interactive flag",
 			args:        []string{"-t", "-i"},
 			wantToolsOn: true,
 			wantInter:   true,
 		},
 		{
-			name:        "value flag consuming -t as value",
-			args:        []string{"-preprompt", "-t", "-i", "hello"},
-			wantPre:     "-t",
-			wantInter:   true,
-			wantPos:     []string{"hello"},
+			name:      "value flag consuming -t as value",
+			args:      []string{"-preprompt", "-t", "-i", "hello"},
+			wantPre:   "-t",
+			wantInter: true,
+			wantPos:   []string{"hello"},
 		},
 		{
 			name:        "double dash stops flag parsing",
@@ -197,4 +209,24 @@ func TestSessionModeResolution(t *testing.T) {
 	}
 }
 
-
+func TestInvalidToolSelectionsFailClosed(t *testing.T) {
+	for _, args := range [][]string{
+		{"-t", "read_file,read_directry"},
+		{"--tools", "read_directry"},
+		{"-t", "grep,typo"},
+		{"-t", "read_directry", "-q", "hello"},
+		{"--tools", "read_file,read_directry", "hello"},
+		{"--tools=read_file,typo", "hello"},
+		{"--tools=snake_case"},
+		{"--tools=1,2,3"},
+		{"-t", "glbo", "hello"},
+	} {
+		fs := flag.NewFlagSet("tgpt", flag.ContinueOnError)
+		var selection toolsFlagValue
+		fs.Var(&selection, "t", "")
+		fs.Var(&selection, "tools", "")
+		if err := fs.Parse(normalizeToolsFlagArgs(fs, args)); err == nil {
+			t.Errorf("%q should fail instead of granting all tools", args)
+		}
+	}
+}

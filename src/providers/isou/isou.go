@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
 	http "github.com/bogdanfinn/fhttp"
@@ -42,8 +41,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	client, err := client.NewClient()
 
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create client: %w", err)
 	}
 
 	model := "gpt-5.4-mini"
@@ -54,9 +52,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 
 	payload, err := newRequestBody(input, model)
 	if err != nil {
-		fmt.Println("\nSome error has occurred.")
-		fmt.Println("Error:", err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 
 	data := bytes.NewReader(payload)
@@ -66,9 +62,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	req, err := http.NewRequest("POST", link, data)
 
 	if err != nil {
-		fmt.Println("\nSome error has occurred.")
-		fmt.Println("Error:", err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 
 	// Setting all the required headers
