@@ -2150,9 +2150,15 @@ func SearchQuery(input string, params structs.Params, extraOptions structs.Extra
 
 func InteractiveFindSession(params structs.Params, extraOptions structs.ExtraOptions, logFile string, inputReader func() (string, error)) func(string) {
 	isContextDev := extraOptions.SearchProvider == "contextdev"
+	followUp := "For follow-up questions about previous search results, you can reference the context. "
+	followUpExample := "User: Tell me more about the first result\n" +
+		"Assistant: Based on the previous search results, [provide more detail from context]\n"
 	if isContextDev {
 		params.Tools = nil
 		extraOptions.AutoExec = false
+		followUp = "History retains questions and answers, not the search results. " +
+			"For follow-ups, use the prior answer or request a new search if you need more evidence. "
+		followUpExample = ""
 	}
 	previousMessages := append([]any(nil), params.PrevMessages...)
 
@@ -2160,13 +2166,12 @@ func InteractiveFindSession(params structs.Params, extraOptions structs.ExtraOpt
 
 	promptFind := "You are an intelligent search assistant. When a user asks a question that requires current information, web search, or factual lookup, " +
 		"wrap your search intent in XML tags like <search>search query here</search>. " +
-		"For follow-up questions about previous search results, you can reference the context. " +
+		followUp +
 		"For general conversation that doesn't need search, respond normally without search tags. " +
 		"Examples:\n" +
 		"User: What's the weather like in Paris today?\n" +
 		"Assistant: <search>current weather Paris France today</search>\n" +
-		"User: Tell me more about the first result\n" +
-		"Assistant: Based on the previous search results, [provide more detail from context]\n" +
+		followUpExample +
 		"User: How are you?\n" +
 		"Assistant: I'm doing well, thank you! How can I help you with finding information today?"
 
@@ -2209,6 +2214,7 @@ func InteractiveFindSession(params structs.Params, extraOptions structs.ExtraOpt
 			IsInteractiveFind: true,
 			IsGetSilent:       true,
 			AutoExec:          extraOptions.AutoExec,
+			SearchProvider:    extraOptions.SearchProvider,
 		})
 		matches := searchRegex.FindStringSubmatch(responseTxt)
 
@@ -2243,19 +2249,26 @@ func InteractiveFindSession(params structs.Params, extraOptions structs.ExtraOpt
 			}
 
 			params.PrevMessages = previousMessages
-			finalResponseObjects, finalResponseTxt := GetData(
-				answerPrompt,
-				params,
-				structs.ExtraOptions{IsInteractiveFind: true, IsNormal: true, AutoExec: extraOptions.AutoExec},
-			)
+			finalResponseObjects, finalResponseTxt := GetData(answerPrompt, params, structs.ExtraOptions{
+				IsInteractiveFind: true,
+				IsNormal:          true,
+				AutoExec:          extraOptions.AutoExec,
+				SearchProvider:    extraOptions.SearchProvider,
+			})
 
 			if len(logFile) > 0 {
 				utils.LogToFile(finalResponseTxt, "ASSISTANT_RESPONSE", logFile)
 			}
 
-			if isContextDev && len(finalResponseObjects) > 0 {
+			if isContextDev {
 				// Saved user turns are replayed as user input, not model-only context.
-				finalResponseObjects[0] = structs.DefaultMessage{Role: "user", Content: question}
+				for i, obj := range finalResponseObjects {
+					if msg, ok := obj.(structs.DefaultMessage); ok && msg.Role == "user" {
+						msg.Content = question
+						finalResponseObjects[i] = msg
+						break
+					}
+				}
 			}
 			previousMessages = append(previousMessages, finalResponseObjects...)
 		} else {

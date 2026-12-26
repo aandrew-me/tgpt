@@ -130,6 +130,8 @@ These are standard list prices, and your plan and billing settings apply. Contex
 
 The model receives source descriptions as untrusted evidence alongside the question, without page fetches, Highlights, or tool calls. Context.dev is not a built-in `-t` tool. Without a key, tgpt stops before calling the model; without usable links, it skips the answer request.
 
+In `-if`, history and saved sessions keep your questions and the model's answers, not the raw Context.dev results. If a follow-up needs details missing from the answer, confirm a new search.
+
 `--verbose` adds a provider status line without request or response details. Interactive confirmation still shows the query and filter. The separate `--log` flag still records questions and answers.
 
 ## Serply (API key required, `is-fast` for page content)
