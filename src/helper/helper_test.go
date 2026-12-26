@@ -564,6 +564,7 @@ func TestStreamError(t *testing.T) {
 		`data:{"error":"overloaded"}`:                                          "overloaded",
 		`data: {"choices":[{"delta":{"content":""}}],"error":null}`:            "",
 		`data: {"choices":[{"delta":{"content":"an \"error\" in the text"}}]}`: "",
+		`data: {"choices":[{"delta":{"content":"ok"}}],"error":{ }}`:           "",
 		`data: [DONE]`: "",
 		`: keep-alive`: "",
 	} {

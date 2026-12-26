@@ -67,6 +67,16 @@ func TestGetMainText(t *testing.T) {
 			input:    `data: {"type":"invalid_request_error","message":"Invalid prompt"}`,
 			expected: "\n[fx error: Invalid prompt]\n",
 		},
+		{
+			name:     "false in place of an error",
+			input:    `data: {"type":"finish","error":false}`,
+			expected: "",
+		},
+		{
+			name:     "empty error object",
+			input:    `data: {"type":"finish","error":{ }}`,
+			expected: "",
+		},
 	}
 
 	for _, tt := range tests {

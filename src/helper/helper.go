@@ -741,7 +741,7 @@ func streamError(line string, provider string) error {
 	if err := json.Unmarshal([]byte(data), &event); err != nil {
 		return nil
 	}
-	switch string(event.Error) {
+	switch strings.Join(strings.Fields(string(event.Error)), "") {
 	case "", "null", "false", `""`, "{}":
 		return nil
 	}

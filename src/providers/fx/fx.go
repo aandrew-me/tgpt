@@ -253,6 +253,11 @@ func GetError(line string) string {
 		return ""
 	}
 
+	// "error": false and "error": {} report no error.
+	if fields, ok := chunk.Error.(map[string]any); chunk.Error == false || (ok && len(fields) == 0) {
+		chunk.Error = nil
+	}
+
 	if chunk.Type == "error" || chunk.Type == "invalid_request_error" || chunk.Error != nil {
 		var errMsg string
 		switch e := chunk.Error.(type) {
