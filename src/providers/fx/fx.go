@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 	"time"
@@ -46,8 +45,7 @@ func generateSessionID() string {
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	httpClient, err := client.NewClient()
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create client: %w", err)
 	}
 
 	model := "zai/glm-5.2"
@@ -169,12 +167,12 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 
 	jsonRequest, err := json.Marshal(reqBody)
 	if err != nil {
-		log.Fatal("Failed to build user request")
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 
 	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonRequest))
 	if err != nil {
-		log.Fatal("Some error has occurred.\nError:", err)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 
 	sessionID := generateSessionID()

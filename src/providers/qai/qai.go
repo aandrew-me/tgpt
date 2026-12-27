@@ -19,11 +19,13 @@ import (
 )
 
 const (
-	b64Cuid   = "NzczYWRiNmM1NTFiNDg4MTI3ZDBiZGNkNDA5NWQ4ZjY0NTY0ZjZkNg=="
-	b64Tok = "dEltNXl2NmFsYw=="
-	prefix    = "8&%d*"
-	endpoint  = "https://us.questionai.com/mathai/chat/askstream"
+	b64Cuid  = "NzczYWRiNmM1NTFiNDg4MTI3ZDBiZGNkNDA5NWQ4ZjY0NTY0ZjZkNg=="
+	b64Tok   = "dEltNXl2NmFsYw=="
+	prefix   = "8&%d*"
+	endpoint = "https://us.questionai.com/mathai/chat/askstream"
 )
+
+var apiClient = client.ProviderClient()
 
 func decodeB64(s string) string {
 	b, _ := base64.StdEncoding.DecodeString(s)
@@ -67,7 +69,7 @@ func CalculateSign(params map[string]string, secret string) string {
 }
 
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
-	client, err := client.NewClient()
+	client, err := apiClient()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create http client: %w", err)
 	}

@@ -51,3 +51,22 @@ func TestNewClient(t *testing.T) {
 		t.Fatal("expected non-nil tls client")
 	}
 }
+
+func TestProviderClientReuse(t *testing.T) {
+	t.Setenv("TLS_CLIENT_PROFILE", "")
+	get := ProviderClient()
+	first, err := get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.GetCookieJar() != nil {
+		t.Error("stateless client retained a cookie jar")
+	}
+	if again, err := get(); err != nil || again != first {
+		t.Fatalf("client not reused: %v", err)
+	}
+	t.Setenv("TLS_CLIENT_PROFILE", "ff133")
+	if changed, err := get(); err != nil || changed == first {
+		t.Fatalf("profile change ignored: %v", err)
+	}
+}

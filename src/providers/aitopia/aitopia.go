@@ -6,8 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log"
-	"os"
 	"strings"
 
 	http "github.com/bogdanfinn/fhttp"
@@ -64,8 +62,7 @@ func generateHopeKey() string {
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	httpClient, err := client.NewClient()
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create client: %w", err)
 	}
 
 	model := defaultModel
@@ -126,12 +123,12 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	})
 
 	body := requestBody{
-		History:  history,
-		Text:     input,
-		Model:    model,
-		Stream:   true,
-		Mode:     "ai_chat",
-		ExtraKey: "__all",
+		History:   history,
+		Text:      input,
+		Model:     model,
+		Stream:    true,
+		Mode:      "ai_chat",
+		ExtraKey:  "__all",
 		ExtraData: extraData{PromptMode: false},
 		LanguageDetail: languageDetail{
 			LangCode: "en",
@@ -143,12 +140,12 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 
 	jsonRequest, err := json.Marshal(body)
 	if err != nil {
-		log.Fatal("Failed to build aitopia request")
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 
 	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonRequest))
 	if err != nil {
-		log.Fatal("Some error has occurred.\nError:", err)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 
 	hopeKey := generateHopeKey()

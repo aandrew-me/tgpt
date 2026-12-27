@@ -25,6 +25,8 @@ func TestRegistryExecute(t *testing.T) {
 }
 
 func TestReadFileTool(t *testing.T) {
+	original := confirmRead
+	t.Cleanup(func() { confirmRead = original })
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "test.txt")
 	expected := "Hello, tgpt tools!"
@@ -34,7 +36,25 @@ func TestReadFileTool(t *testing.T) {
 
 	r := NewRegistry()
 	r.RegisterBuiltinTools()
-	res, err := r.Execute(context.Background(), "read_file", `{"path": "`+strings.ReplaceAll(filePath, `\`, `\\`)+`"}`)
+	args := fmt.Sprintf(`{"path":%q}`, filePath)
+	approved := false
+	confirmRead = func(prompt string, defaultYes bool) (bool, error) {
+		if defaultYes || !strings.Contains(prompt, fmt.Sprintf("%q", filePath)) {
+			t.Fatalf("unsafe read prompt: %q, defaultYes=%v", prompt, defaultYes)
+		}
+		return approved, nil
+	}
+	for _, auto := range []bool{false, true} {
+		ctx := context.WithValue(context.Background(), AutoExecKey, auto)
+		if ok, _, err := PreConfirm(ctx, "read_file", args); ok || err != nil {
+			t.Fatalf("declined read allowed: auto=%v err=%v", auto, err)
+		}
+	}
+	if result, _ := r.Execute(context.Background(), "read_file", args); result == expected {
+		t.Fatal("declined read returned file contents")
+	}
+	approved = true
+	res, err := r.Execute(context.Background(), "read_file", args)
 	if err != nil {
 		t.Fatalf("unexpected error executing read_file: %v", err)
 	}

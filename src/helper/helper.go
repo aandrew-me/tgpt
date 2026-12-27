@@ -69,6 +69,8 @@ var (
 var lastSuccessfulProvider string
 
 type streamFormatter struct {
+	pending         bytes.Buffer
+	style           *color.Color
 	tickCount       int
 	previousWasTick bool
 	isCode          bool
@@ -90,27 +92,33 @@ func newStreamFormatter(provider string) *streamFormatter {
 	return f
 }
 
-func (f *streamFormatter) updateLineLength(word string) {
-	if !f.hasTermWidth || f.provider == "gemini" {
+// Batch adjacent characters with the same style, flushing at every SSE
+// chunk boundary to preserve streaming latency.
+func (f *streamFormatter) flush() {
+	if f.pending.Len() == 0 {
 		return
 	}
-	if word == "\n" {
-		f.lineLength = 0
-
-		return
+	if f.style != nil {
+		f.style.Print(f.pending.String())
+	} else {
+		_, _ = os.Stdout.Write(f.pending.Bytes())
 	}
-	wordLength := len([]rune(word))
-	if f.termWidth-f.lineLength < wordLength {
-		fmt.Print("\n")
-		f.lineLength = 0
-	}
-	f.lineLength += wordLength
+	f.pending.Reset()
 }
 
-func (f *streamFormatter) writeChar(word string) {
-	f.updateLineLength(word)
+func (f *streamFormatter) writeChar(ch rune) {
+	if ch == '\n' {
+		f.lineLength = 0
+	} else if f.hasTermWidth && f.provider != "gemini" {
+		if f.lineLength >= f.termWidth {
+			f.flush()
+			fmt.Println()
+			f.lineLength = 0
+		}
+		f.lineLength++
+	}
 
-	if word == "`" {
+	if ch == '`' {
 		f.tickCount++
 		f.isTick = true
 		if f.tickCount == 2 && !f.previousWasTick {
@@ -121,9 +129,6 @@ func (f *streamFormatter) writeChar(word string) {
 		f.isGreen = false
 		f.isCode = false
 	} else {
-		if word == "\n" {
-			f.lineLength = 0
-		}
 		f.isTick = false
 		if f.tickCount == 1 {
 			f.isGreen = true
@@ -132,27 +137,29 @@ func (f *streamFormatter) writeChar(word string) {
 		}
 	}
 
+	var style *color.Color
 	switch {
 	case f.isCode:
-		codeText.Print(word)
+		style = codeText
 	case f.isGreen:
-		boldBlue.Print(word)
-	case !f.isTick:
-		fmt.Print(word)
-	default:
-		if f.tickCount > 3 || f.isRealCode || (f.tickCount == 0 && f.previousWasTick) {
-			fmt.Print(word)
-		}
+		style = boldBlue
 	}
-
-	f.previousWasTick = word == "`"
+	if style != f.style {
+		f.flush()
+		f.style = style
+	}
+	if !f.isTick || f.tickCount > 3 || f.isRealCode || (f.tickCount == 0 && f.previousWasTick) {
+		f.pending.WriteRune(ch)
+	}
+	f.previousWasTick = f.isTick
 }
 
 func (f *streamFormatter) writeText(text string) {
 	f.isRealCode = text == "``" || text == "```"
 	for _, ch := range text {
-		f.writeChar(string(ch))
+		f.writeChar(ch)
 	}
+	f.flush()
 }
 
 var xmlTagTargets = []string{"cmd>", "/cmd>", "search>", "/search>"}
@@ -196,13 +203,13 @@ func (f *interactiveFormatter) flushXMLBuffer() {
 	if buf == "" {
 		return
 	}
-	f.streamFormatter.writeChar(buf[:1])
+	f.streamFormatter.writeChar('<')
 	f.writeText(buf[1:])
 }
 
 func (f *interactiveFormatter) writeText(text string) {
+	defer f.flush()
 	for _, ch := range text {
-		char := string(ch)
 		if !f.inXMLTag {
 			if ch == '<' {
 				f.inXMLTag = true
@@ -210,7 +217,7 @@ func (f *interactiveFormatter) writeText(text string) {
 				f.xmlBuffer.WriteRune(ch)
 				continue
 			}
-			f.streamFormatter.writeChar(char)
+			f.streamFormatter.writeChar(ch)
 			continue
 		}
 		f.xmlBuffer.WriteRune(ch)
@@ -237,18 +244,51 @@ func GetData(input string, params structs.Params, extraOptions structs.ExtraOpti
 
 	fmt.Print("\n\n")
 
-	// turnMessages holds the fully-ordered messages for this turn (user input,
-	// any tool call/tool result pairs, and the final assistant response) when
-	// tool calling was involved. Fall back to a plain user/assistant pair
-	// otherwise.
 	if len(turnMessages) > 0 {
 		return turnMessages, responseTxt
 	}
 
-	return []interface{}{
+	return chatTurn(input, responseTxt, ""), responseTxt
+}
+
+func chatTurn(input, answer, owner string) []any {
+	return []any{
 		structs.DefaultMessage{Content: input, Role: "user"},
-		structs.DefaultMessage{Content: responseTxt, Role: "assistant"},
-	}, responseTxt
+		structs.DefaultMessage{Content: answer, Role: "assistant", Provider: owner},
+	}
+}
+
+// Only the provider that could read private history can quote it in a new reply.
+func hasPrivateHistory(messages []any, provider string) bool {
+	for _, entry := range messages {
+		var owner string
+		switch msg := entry.(type) {
+		case structs.AssistantToolCallMessage:
+			owner = msg.Provider
+		case *structs.AssistantToolCallMessage:
+			if msg != nil {
+				owner = msg.Provider
+			}
+		case structs.ToolMessage:
+			owner = msg.Provider
+		case *structs.ToolMessage:
+			if msg != nil {
+				owner = msg.Provider
+			}
+		case structs.DefaultMessage:
+			owner = msg.Provider
+		case *structs.DefaultMessage:
+			if msg != nil {
+				owner = msg.Provider
+			}
+		case map[string]any:
+			owner, _ = msg["tgpt_provider"].(string)
+		}
+		if owner == provider {
+			return true
+		}
+	}
+	return false
 }
 
 var spinChars = []string{"⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"}
@@ -765,56 +805,82 @@ func streamError(line string, provider string) error {
 	return errors.New(string(text))
 }
 
-// handleStreamError reports the error and, like an HTTP error, ends the program unless a chat is open.
-func handleStreamError(resp *http.Response, err error, isInteractive bool) error {
-	resp.Body.Close()
-	fmt.Fprintln(os.Stderr, "\nSome error has occurred. Error:", err)
-	if !isInteractive {
-		os.Exit(1)
+// Only mark failures while reading a stream, before any output or tool
+// execution. A failed follow-up must never cause the original turn to replay.
+type earlyStreamError struct{ error }
+
+func streamFailure(err error, emitted bool) error {
+	if !emitted {
+		return earlyStreamError{err}
 	}
 	return err
 }
 
-func HandleEachPart(resp *http.Response, input string, params structs.Params, extraOptions structs.ExtraOptions) (string, []interface{}, error) {
+func HandleEachPart(resp *http.Response, input string, params structs.Params, extraOptions structs.ExtraOptions) (string, []any, error) {
+	return handleStream(resp, input, params, extraOptions, params.Provider)
+}
+
+// Keep the original request settings for follow-ups. Only provider identifies
+// the actual stream, which may have come from a fallback.
+func handleStream(resp *http.Response, input string, params structs.Params, extraOptions structs.ExtraOptions, provider string) (string, []any, error) {
+	provider = providers.ResolveProvider(provider)
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 32*1024), 1024*1024)
-	formatter := newStreamFormatter(params.Provider)
-	fullText := ""
+	var formatter *streamFormatter
+	if extraOptions.IsNormal {
+		formatter = newStreamFormatter(provider)
+	}
+	var text strings.Builder
+	streamsOutput := extraOptions.IsNormal || !extraOptions.IsGetWhole
+	emit := func(chunk string) {
+		if chunk == "" {
+			return
+		}
+		text.WriteString(chunk)
+		switch {
+		case extraOptions.IsNormal:
+			formatter.writeText(chunk)
+		case !extraOptions.IsGetWhole:
+			fmt.Print(chunk)
+		}
+	}
 	toolCallMap := make(map[int]*toolCallAccumulator)
 	var textFilter *toolTextFilter
-	if len(params.Tools) > 0 {
+	if extraOptions.IsNormal && len(params.Tools) > 0 && providers.SupportsTools(provider) && extraOptions.ToolDepth < 5 {
 		textFilter = newToolTextFilter(params.Tools)
 	}
 
+	// If the provider ignores the depth limit, request a final answer once
+	// without executing or advertising additional tools.
+	finalAttempt := extraOptions.IsNormal && extraOptions.ToolDepth >= 5 && !extraOptions.IsToolFollowUp && providers.SupportsTools(provider)
+	var retryWithoutTools bool
 	for scanner.Scan() {
 		line := scanner.Text()
-		// Before GetMainText, which turns the error into answer text for some providers.
-		if err := streamError(line, params.Provider); err != nil {
-			return "", nil, handleStreamError(resp, err, extraOptions.IsInteractive)
+		if err := streamError(line, provider); err != nil {
+			resp.Body.Close()
+			return "", nil, streamFailure(err, streamsOutput && text.Len() > 0)
 		}
-		mainText := providers.GetMainText(line, params.Provider, input)
-		if len(mainText) > 0 {
-			displayText := mainText
-			if textFilter != nil {
-				displayText = textFilter.write(mainText)
-			}
-			if len(displayText) > 0 {
-				fullText += displayText
-				formatter.writeText(displayText)
-			}
-		}
-
-		// A model may return structured calls even when no tools were advertised.
-		if extraOptions.SearchProvider == "contextdev" {
+		if extraOptions.SearchProvider == "contextdev" || (textFilter == nil && !finalAttempt) {
+			emit(providers.GetMainText(line, provider, input))
 			continue
 		}
-
-		var obj = "{}"
-		if after, ok := strings.CutPrefix(line, "data: "); ok {
-			obj = after
+		// Tool-capable providers use OpenAI deltas for both text and calls.
+		payload, ok := bytes.CutPrefix(scanner.Bytes(), []byte("data: "))
+		if !ok {
+			continue
 		}
 		var d structs.CommonResponse
-		if err := json.Unmarshal([]byte(obj), &d); err == nil && len(d.Choices) > 0 {
+		if err := json.Unmarshal(payload, &d); err == nil && len(d.Choices) > 0 {
+			if finalAttempt {
+				emit(d.Choices[0].Delta.Content)
+				if len(d.Choices[0].Delta.ToolCalls) > 0 {
+					retryWithoutTools = true
+				}
+				continue
+			}
+			if content := d.Choices[0].Delta.Content; content != "" {
+				emit(textFilter.write(content))
+			}
 			for _, tcDelta := range d.Choices[0].Delta.ToolCalls {
 				index := toolCallSlot(toolCallMap, tcDelta)
 				acc, ok := toolCallMap[index]
@@ -835,17 +901,24 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 		}
 	}
 
+	resp.Body.Close()
 	if err := scanner.Err(); err != nil {
-		fmt.Fprintln(os.Stderr, "Some error has occurred. Error:", err)
-		os.Exit(1)
+		return "", nil, streamFailure(fmt.Errorf("read response: %w", err), streamsOutput && text.Len() > 0)
 	}
 
-	if textFilter != nil {
-		if flushed := textFilter.flush(); len(flushed) > 0 {
-			fullText += flushed
-			formatter.writeText(flushed)
+	if retryWithoutTools {
+		params.Tools = nil
+		extraOptions.IsToolFollowUp = true
+		answer, messages, err := makeRequestAndGetData("", params, extraOptions, provider)
+		if err != nil {
+			return "", nil, err
 		}
+		return text.String() + answer, messages, nil
 	}
+	if textFilter != nil {
+		emit(textFilter.flush())
+	}
+	fullText := text.String()
 
 	if len(toolCallMap) > 0 || (textFilter != nil && len(textFilter.calls) > 0) {
 		keys := make([]int, 0, len(toolCallMap))
@@ -857,7 +930,7 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 		var toolCalls []structs.ToolCall
 		for _, k := range keys {
 			acc := toolCallMap[k]
-			if acc != nil && acc.name != "" {
+			if acc != nil && textFilter.allowed[acc.name] {
 				toolCalls = append(toolCalls, structs.ToolCall{
 					ID:   acc.id,
 					Type: "function",
@@ -876,35 +949,8 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 		}
 
 		if len(toolCalls) > 0 {
-			resp.Body.Close()
-
-			if fullText != "" && !strings.HasSuffix(fullText, "\n") {
+			if extraOptions.IsNormal && fullText != "" && !strings.HasSuffix(fullText, "\n") {
 				fmt.Println()
-			}
-
-			// Terminal follow-up: never process tool calls again.
-			if extraOptions.ToolDepth >= 5 && extraOptions.IsToolFollowUp {
-				return fullText, nil, nil
-			}
-
-			if extraOptions.ToolDepth >= 5 {
-				fmt.Fprintln(os.Stderr, "\nReached maximum tool execution depth. Stopping tool calls.")
-				noToolsParams := params
-				noToolsParams.Tools = nil
-				followUpOptions := extraOptions
-				followUpOptions.IsToolFollowUp = true
-				followUpText, followUpTurnMessages, err := MakeRequestAndGetData("", noToolsParams, followUpOptions)
-				if err != nil {
-					return "", nil, err
-				}
-				if len(followUpTurnMessages) > 0 {
-					return fullText + followUpText, followUpTurnMessages, nil
-				}
-				finalAssistantMsg := structs.DefaultMessage{
-					Role:    "assistant",
-					Content: followUpText,
-				}
-				return fullText + followUpText, []any{finalAssistantMsg}, nil
 			}
 
 			turnMessages := make([]any, 0)
@@ -919,6 +965,7 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 			}
 
 			assistantMsg := structs.AssistantToolCallMessage{
+				Provider:  provider,
 				Role:      "assistant",
 				ToolCalls: toolCalls,
 			}
@@ -932,7 +979,7 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 					boldBlue.Printf("\n[Tool Call] %s(%s)\n", tc.Function.Name, tc.Function.Arguments)
 				}
 
-				if tc.Function.Name == "execute_command" && !extraOptions.AutoExec {
+				if tc.Function.Name == "read_file" || (tc.Function.Name == "execute_command" && !extraOptions.AutoExec) {
 					hideStatus()
 				} else {
 					showStatus(statusOn, "Running "+tc.Function.Name)
@@ -980,7 +1027,7 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 					toolOutput = fmt.Sprintf("Error executing tool: %v", err)
 				}
 
-				if !extraOptions.Verbose && extraOptions.IsNormal {
+				if !extraOptions.Verbose && extraOptions.IsNormal && !extraOptions.IsGetSilent {
 					mark := "\u2705"
 					if err != nil {
 						mark = "\u274c"
@@ -993,6 +1040,7 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 				}
 
 				toolMsg := structs.ToolMessage{
+					Provider:   provider,
 					Role:       "tool",
 					ToolCallID: tc.ID,
 					Name:       tc.Function.Name,
@@ -1006,8 +1054,11 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 			followUpOptions.IsToolFollowUp = true
 			followUpOptions.ToolDepth++
 
-			followUpText, followUpTurnMessages, err := MakeRequestAndGetData("", params, followUpOptions)
+			followUpText, followUpTurnMessages, err := makeRequestAndGetData("", params, followUpOptions, provider)
 			if err != nil {
+				if !extraOptions.IsToolFollowUp {
+					fmt.Fprintln(os.Stderr, "Tool follow-up failed. Check the affected state before retrying. The action may already have taken effect.")
+				}
 				return "", nil, err
 			}
 
@@ -1017,8 +1068,9 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 			}
 
 			finalAssistantMsg := structs.DefaultMessage{
-				Role:    "assistant",
-				Content: followUpText,
+				Role:     "assistant",
+				Content:  followUpText,
+				Provider: provider,
 			}
 			turnMessages = append(turnMessages, finalAssistantMsg)
 
@@ -1026,6 +1078,11 @@ func HandleEachPart(resp *http.Response, input string, params structs.Params, ex
 		}
 	}
 
+	// Only the stream that finishes the answer owns the provider choice.
+	// Parent streams return above after their tool follow-up completes.
+	if extraOptions.IsInteractive || extraOptions.IsInteractiveShell || extraOptions.IsInteractiveFind {
+		lastSuccessfulProvider = provider
+	}
 	return fullText, nil, nil
 }
 
@@ -1033,18 +1090,18 @@ func HandleEachPartInteractiveShell(resp *http.Response, input string, params st
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 32*1024), 1024*1024)
 	formatter := newInteractiveFormatter(params.Provider)
-	fullText := ""
+	var text strings.Builder
 
 	for scanner.Scan() {
 		line := scanner.Text()
 		if err := streamError(line, params.Provider); err != nil {
-			return "", handleStreamError(resp, err, true)
+			return "", streamFailure(err, text.Len() > 0)
 		}
 		mainText := providers.GetMainText(line, params.Provider, input)
 		if len(mainText) < 1 {
 			continue
 		}
-		fullText += mainText
+		text.WriteString(mainText)
 		formatter.writeText(mainText)
 	}
 
@@ -1054,15 +1111,14 @@ func HandleEachPartInteractiveShell(resp *http.Response, input string, params st
 	}
 
 	if err := scanner.Err(); err != nil {
-		fmt.Fprintln(os.Stderr, "Some error has occurred. Error:", err)
-		return "", err
+		return "", streamFailure(err, text.Len() > 0)
 	}
 
-	return fullText, nil
+	return text.String(), nil
 }
 
 func printConnectionErrorMsg(err error) {
-	bold.Fprintln(os.Stderr, "\rSome error has occurred. Check your internet connection.")
+	bold.Fprintln(os.Stderr, "Request failed.")
 	fmt.Fprintln(os.Stderr, "\nError:", err)
 	os.Exit(1)
 }
@@ -1174,7 +1230,14 @@ func GetToolsSystemPrompt() string {
 }
 
 func MakeRequestAndGetData(input string, params structs.Params, extraOptions structs.ExtraOptions) (string, []interface{}, error) {
-	if extraOptions.ToolDepth >= 5 {
+	return makeRequestAndGetData(input, params, extraOptions, "")
+}
+
+func makeRequestAndGetData(input string, params structs.Params, extraOptions structs.ExtraOptions, preferred string) (string, []any, error) {
+	// Only formatted chat modes support the tool loop; raw automation modes
+	// (-q, -w, shell, code) must not execute provider-selected or MCP tools.
+	if extraOptions.ToolDepth >= 5 || !extraOptions.IsNormal ||
+		extraOptions.IsInteractiveShell || extraOptions.IsInteractiveFind {
 		params.Tools = nil
 	}
 
@@ -1182,39 +1245,49 @@ func MakeRequestAndGetData(input string, params structs.Params, extraOptions str
 		params.SystemPrompt = GetToolsSystemPrompt()
 	}
 
-	providersToTry := providersForRotation(params)
+	providersToTry, rotating := providersForRotation(params)
 
 	isInteractive := extraOptions.IsInteractive || extraOptions.IsInteractiveShell || extraOptions.IsInteractiveFind
 
-	// In interactive mode, try the last successful provider first
-	if isInteractive && lastSuccessfulProvider != "" {
+	// Bind --key and --url before reordering for interactive turns or tools.
+	primary := providersToTry[0]
+	if params.Provider != "" {
+		primary = params.Provider
+	}
+	if preferred == "" && isInteractive {
+		preferred = lastSuccessfulProvider
+	}
+	if preferred != "" {
 		for i, p := range providersToTry {
-			if p == lastSuccessfulProvider {
+			if p == preferred {
 				providersToTry = append(providersToTry[i:], providersToTry[:i]...)
 				break
 			}
 		}
 	}
 
-	originalModel := params.ApiModel
-
+	headerPrinted := false
 	for i, provider := range providersToTry {
-		params.Provider = provider
-		params.ApiModel = originalModel
-
-		key := strings.ToUpper(provider)
-		if alias := os.Getenv("MODEL_ALIAS_" + key); alias != "" {
-			params.ApiModel = alias
+		attempt := params
+		attempt.Provider = provider
+		if provider != primary {
+			attempt.ApiKey, attempt.Url = "", ""
+		}
+		if rotating && attempt.ApiModel == "" {
+			attempt.ApiModel = os.Getenv("MODEL_ALIAS_" + strings.ToUpper(provider))
 		}
 
 		showStatus(statusEnabled(extraOptions), "Loading")
 
-		resp, err := providers.NewRequest(input, params, extraOptions)
+		resp, err := providers.NewRequest(input, attempt, extraOptions)
 		if err != nil {
 			hideStatus()
 
 			if resp != nil {
 				resp.Body.Close()
+			}
+			if extraOptions.IsToolFollowUp {
+				return "", nil, err
 			}
 			if i < len(providersToTry)-1 {
 				fmt.Fprintf(os.Stderr, "\rProvider %s failed: %v\n", provider, err)
@@ -1228,6 +1301,11 @@ func MakeRequestAndGetData(input string, params structs.Params, extraOptions str
 
 		if code >= 400 {
 			hideStatus()
+			// A fallback cannot verify an action whose result it cannot see.
+			if extraOptions.IsToolFollowUp {
+				resp.Body.Close()
+				return "", nil, fmt.Errorf("provider %s returned status %d", provider, code)
+			}
 			if hasMore {
 				resp.Body.Close()
 				fmt.Fprintf(os.Stderr, "\rProvider %s failed (status %d)\n", provider, code)
@@ -1246,74 +1324,57 @@ func MakeRequestAndGetData(input string, params structs.Params, extraOptions str
 
 		hideStatus()
 
-		if isInteractive {
-			lastSuccessfulProvider = provider
-		}
-
-		if i > 0 {
-			fmt.Printf("Fell back to \033[1m%s\033[0m\n", provider)
-		}
-
-		// --- Normal path (formatted output) ---
-		if extraOptions.IsNormal {
-			if extraOptions.IsToolFollowUp {
-				// no header
-			} else if !isInteractive {
+		if extraOptions.IsNormal && !extraOptions.IsToolFollowUp && !headerPrinted {
+			headerPrinted = true
+			if !isInteractive {
 				fmt.Print("\r          \r")
 				bold.Println()
 			} else {
 				fmt.Println()
 				boldViolet.Println("╭─ Bot")
 			}
-
-			if extraOptions.IsInteractiveShell || extraOptions.IsInteractiveFind {
-				result, err := HandleEachPartInteractiveShell(resp, input, params)
-				resp.Body.Close()
-				return result, nil, err
-			}
-			resultText, resultMessages, err := HandleEachPart(resp, input, params, extraOptions)
-			resp.Body.Close()
-			return resultText, resultMessages, err
 		}
 
-		// --- Non-normal path (raw streaming) ---
 		if extraOptions.IsGetCommand {
 			fmt.Print("\r          \r")
 		}
 
-		scanner := bufio.NewScanner(resp.Body)
-		scanner.Buffer(make([]byte, 32*1024), 1024*1024)
-		fullText := ""
-
-		for scanner.Scan() {
-			line := scanner.Text()
-			if err := streamError(line, params.Provider); err != nil {
-				return "", nil, handleStreamError(resp, err, isInteractive)
+		var fullText string
+		var messages []any
+		if extraOptions.IsNormal && (extraOptions.IsInteractiveShell || extraOptions.IsInteractiveFind) {
+			fullText, err = HandleEachPartInteractiveShell(resp, input, attempt)
+			resp.Body.Close()
+			if err == nil {
+				lastSuccessfulProvider = provider
 			}
-			mainText := providers.GetMainText(line, params.Provider, input)
-			if len(mainText) < 1 {
-				continue
-			}
-			fullText += mainText
-
-			if !extraOptions.IsGetWhole {
-				fmt.Print(mainText)
-			}
+		} else {
+			fullText, messages, err = handleStream(resp, input, params, extraOptions, provider)
 		}
-
-		resp.Body.Close()
-
-		if err := scanner.Err(); err != nil {
-			fmt.Fprintln(os.Stderr, "Some error has occurred. Error:", err)
+		if err != nil {
+			if early, ok := err.(earlyStreamError); ok {
+				err = early.error
+				if hasMore && !extraOptions.IsToolFollowUp {
+					fmt.Fprintf(os.Stderr, "Provider %s failed: %v\n", provider, err)
+					continue
+				}
+			}
+			if !extraOptions.IsToolFollowUp {
+				fmt.Fprintln(os.Stderr, err)
+				if !isInteractive {
+					os.Exit(1)
+				}
+			}
 			return "", nil, err
 		}
-
-		if extraOptions.IsGetWhole {
-			fmt.Println(fullText)
+		if i > 0 {
+			fmt.Fprintf(os.Stderr, "Fell back to %s\n", provider)
 		}
-
-		if extraOptions.IsGetSilent || extraOptions.IsGetCode || extraOptions.IsGetCommand {
-			fmt.Println()
+		if !extraOptions.IsToolFollowUp && !extraOptions.IsNormal {
+			if extraOptions.IsGetWhole {
+				fmt.Println(fullText)
+			} else if extraOptions.IsGetSilent || extraOptions.IsGetCommand || extraOptions.IsGetCode {
+				fmt.Println()
+			}
 		}
 
 		if extraOptions.IsGetCommand {
@@ -1335,51 +1396,38 @@ func MakeRequestAndGetData(input string, params structs.Params, extraOptions str
 			}
 		}
 
-		return fullText, nil, nil
+		if len(messages) == 0 && !extraOptions.IsToolFollowUp {
+			owner := providers.ResolveProvider(provider)
+			if hasPrivateHistory(params.PrevMessages, owner) {
+				messages = chatTurn(input, fullText, owner)
+			}
+		}
+		return fullText, messages, nil
 	}
 
 	return "", nil, nil
 }
 
-func providersForRotation(params structs.Params) []string {
+func providersForRotation(params structs.Params) ([]string, bool) {
 	if params.RotateProviders == "" {
-		return []string{params.Provider}
+		return []string{params.Provider}, false
 	}
-	raw := strings.Split(params.RotateProviders, ",")
-	seenRaw := make(map[string]bool, len(raw))
-	list := make([]string, 0, len(raw))
-	for _, p := range raw {
-		p = strings.TrimSpace(p)
-		if p == "" || seenRaw[p] {
-			continue
-		}
-		if providers.IsValidProvider(p) {
-			seenRaw[p] = true
-			list = append(list, p)
-		}
-	}
+	list := providers.Rotation(params.RotateProviders)
 	if len(list) == 0 {
-		fmt.Fprintf(os.Stderr, "\rWarning: all rotation providers are invalid, falling back to %s\n", params.Provider)
-		return []string{params.Provider}
+		fmt.Fprintf(os.Stderr, "Warning: all rotation providers are invalid, falling back to %s\n", params.Provider)
+		return []string{params.Provider}, false
+	}
+	if !providers.IsValidProvider(params.Provider) || list[0] == params.Provider {
+		return list, true
 	}
 
-	// Deduplicate all providers while preserving order, prepending
-	// the primary provider as the first attempt so rotation entries
-	// act as true fallbacks.
-	deduped := make([]string, 0, len(list)+1)
-	seen := make(map[string]struct{}, len(list)+1)
-	if params.Provider != "" && providers.IsValidProvider(params.Provider) {
-		deduped = append(deduped, params.Provider)
-		seen[params.Provider] = struct{}{}
-	}
-	for _, p := range list {
-		if _, ok := seen[p]; ok {
-			continue
+	ordered := []string{params.Provider}
+	for _, name := range list {
+		if name != params.Provider {
+			ordered = append(ordered, name)
 		}
-		seen[p] = struct{}{}
-		deduped = append(deduped, p)
 	}
-	return deduped
+	return ordered, true
 }
 
 type providerHelp struct {
@@ -1792,7 +1840,7 @@ var helpTools = []helpOption{
 	{"web_search_searchapi", "Search the web using SearchApi (requires SEARCHAPI_API_KEY env var)"},
 	{"web_search_webrouter", "Search the web using WebRouter (no API key; needs uv installed)"},
 	{"read_directory", "List the contents of a directory"},
-	{"read_file", "Read content from a text file"},
+	{"read_file", "Read and share a file with the requesting provider after confirmation, even with -y."},
 	{"execute_command", "Execute a shell command"},
 	{"web_fetch", "Fetch the contents of a webpage or URL"},
 	{"web_fetch_exa", "Fetch a webpage via Exa's crawler (works on bot-blocked and JavaScript pages; no API key needed)"},
@@ -2167,10 +2215,16 @@ func contextDevAnswerPrompt(question, results string) string {
 		results + "\n\nAnswer the user's question:\n" + question
 }
 
-func SearchQuery(input string, params structs.Params, extraOptions structs.ExtraOptions, isQuiet bool, logFile string) {
+func SearchQuery(input string, params structs.Params, extraOptions structs.ExtraOptions, isQuiet bool, logFile string) error {
+	return searchQuery(input, params, extraOptions, isQuiet, logFile, search.ProcessSearchWithConfirmation)
+}
+
+func searchQuery(input string, params structs.Params, extraOptions structs.ExtraOptions, isQuiet bool, logFile string, performSearch func(string, structs.Params, bool, bool, bool, func() (string, error), string) (string, error)) error {
+	// Search results are untrusted. Neither search optimization nor answer
+	// synthesis needs access to built-in or MCP tools.
+	params.Tools = nil
 	isContextDev := extraOptions.SearchProvider == "contextdev"
 	if isContextDev {
-		params.Tools = nil
 		extraOptions.AutoExec = false
 	} else if extraOptions.Verbose {
 		fmt.Printf("DEBUG: searchQuery called with input: %s\n", input)
@@ -2178,15 +2232,14 @@ func SearchQuery(input string, params structs.Params, extraOptions structs.Extra
 
 	// For one-shot find mode (-f), skip confirmation. For interactive find mode (-if), show confirmation
 	skipConfirmation := extraOptions.IsFind && !extraOptions.IsInteractiveFind
-	searchResults, err := search.ProcessSearchWithConfirmation(input, params, extraOptions.Verbose, skipConfirmation, isQuiet, nil, extraOptions.SearchProvider)
+	searchResults, err := performSearch(input, params, extraOptions.Verbose, skipConfirmation, isQuiet, nil, extraOptions.SearchProvider)
 	if err != nil {
-		fmt.Printf("Search failed: %v\n", err)
-		return
+		return fmt.Errorf("search failed: %w", err)
 	}
 
 	if searchResults == "Search cancelled by user." {
 		fmt.Println(searchResults)
-		return
+		return nil
 	}
 
 	if len(logFile) > 0 {
@@ -2208,11 +2261,15 @@ func SearchQuery(input string, params structs.Params, extraOptions structs.Extra
 		answerPrompt = fmt.Sprintf("Here is the output of the search results: %s\n\nBased on these search results, answer the user's question: %s", searchResults, input)
 	}
 
-	response, _, _ := MakeRequestAndGetData(answerPrompt, params, searchOptions)
+	response, _, err := MakeRequestAndGetData(answerPrompt, params, searchOptions)
+	if err != nil {
+		return err
+	}
 
 	if len(logFile) > 0 {
 		utils.LogToFile(response, "SEARCH_RESPONSE", logFile)
 	}
+	return nil
 }
 
 func InteractiveFindSession(params structs.Params, extraOptions structs.ExtraOptions, logFile string, inputReader func() (string, error)) func(string) {
@@ -2292,9 +2349,11 @@ func InteractiveFindSession(params structs.Params, extraOptions structs.ExtraOpt
 				fmt.Printf("DEBUG: Search intent detected: '%s'\n", searchQuery)
 			}
 
-			searchResults, err := search.ProcessSearchWithConfirmation(searchQuery, params, extraOptions.Verbose, false, false, inputReader, extraOptions.SearchProvider)
+			searchParams := params
+			searchParams.Tools = nil
+			searchResults, err := search.ProcessSearchWithConfirmation(searchQuery, searchParams, extraOptions.Verbose, false, false, inputReader, extraOptions.SearchProvider)
 			if err != nil {
-				fmt.Printf("Search failed: %v\n", err)
+				fmt.Fprintf(os.Stderr, "Search failed: %v\n", err)
 				return
 			}
 
