@@ -88,6 +88,38 @@ func Exists(name string) bool {
 	return err == nil
 }
 
+// Save writes created_at before messages. Read only the metadata prefix
+// when updating a session, including files written with indentation.
+func creationTime(path string) time.Time {
+	file, err := os.Open(path)
+	if err != nil {
+		return time.Time{}
+	}
+	defer file.Close()
+	dec := json.NewDecoder(file)
+	if start, err := dec.Token(); err != nil || start != json.Delim('{') {
+		return time.Time{}
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			break
+		}
+		if key == "created_at" {
+			var created time.Time
+			if dec.Decode(&created) == nil {
+				return created
+			}
+			break
+		}
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			break
+		}
+	}
+	return time.Time{}
+}
+
 // Save atomically writes session messages to ~/.config/tgpt/sessions/<name>.json.
 func Save(name string, messages []any) error {
 	path, err := filePath(name)
@@ -99,14 +131,9 @@ func Save(name string, messages []any) error {
 		return err
 	}
 
-	createdAt := time.Now()
-	if existingBytes, err := os.ReadFile(path); err == nil {
-		var prev struct {
-			CreatedAt time.Time `json:"created_at"`
-		}
-		if json.Unmarshal(existingBytes, &prev) == nil && !prev.CreatedAt.IsZero() {
-			createdAt = prev.CreatedAt
-		}
+	createdAt := creationTime(path)
+	if createdAt.IsZero() {
+		createdAt = time.Now()
 	}
 
 	data := struct {
@@ -121,21 +148,15 @@ func Save(name string, messages []any) error {
 		Messages:  messages,
 	}
 
-	bytes, err := json.MarshalIndent(data, "", "  ")
+	tmp, err := os.CreateTemp(dir, ".session-*.tmp")
 	if err != nil {
 		return err
 	}
-
-	// Write to temp file then rename for atomic replacement.
-	tempPath := fmt.Sprintf("%s.%d.tmp", path, time.Now().UnixNano())
-	if err := os.WriteFile(tempPath, bytes, 0600); err != nil {
+	defer os.Remove(tmp.Name())
+	if err := errors.Join(json.NewEncoder(tmp).Encode(data), tmp.Close()); err != nil {
 		return err
 	}
-	if err := os.Rename(tempPath, path); err != nil {
-		_ = os.Remove(tempPath)
-		return err
-	}
-	return nil
+	return os.Rename(tmp.Name(), path)
 }
 
 // Load reads and parses previous messages for a session.

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 
@@ -23,11 +22,12 @@ type RequestBody struct {
 	Tools       []any    `json:"tools,omitempty"`
 }
 
+var apiClient = client.ProviderClient()
+
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
-	client, err := client.NewClient()
+	client, err := apiClient()
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create client: %w", err)
 	}
 
 	model := params.ApiModel
@@ -35,11 +35,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 		model = os.Getenv("LITELLM_MODEL")
 	}
 	if model == "" {
-		fmt.Println("Error: LiteLLM requires a model to be specified.")
-		fmt.Println("LiteLLM is a gateway proxy — the available models depend on your proxy configuration.")
-		fmt.Println("Set it via --model flag or LITELLM_MODEL environment variable.")
-		fmt.Println("Examples: gpt-4o, anthropic/claude-sonnet-4-6, bedrock/anthropic.claude-3-haiku")
-		os.Exit(1)
+		return nil, fmt.Errorf("LiteLLM requires a model via --model or LITELLM_MODEL")
 	}
 
 	apiKey := params.ApiKey
@@ -87,12 +83,12 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 
 	jsonRequest, err := json.Marshal(requestInfo)
 	if err != nil {
-		log.Fatal("Failed to build user request")
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 
 	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonRequest))
 	if err != nil {
-		log.Fatal("Some error has occured.\nError:", err)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")

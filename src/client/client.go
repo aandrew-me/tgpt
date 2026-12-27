@@ -43,6 +43,33 @@ func NewClient(timeoutSeconds ...int) (tls_client.HttpClient, error) {
 	return NewClientWithOptions(timeout)
 }
 
+// ProviderClient returns a lazy client getter for a stateless API. Each
+// provider owns one pool with fixed TLS options. Never persist response
+// cookies across turns, and retire idle connections if the config changes.
+func ProviderClient(options ...tls_client.HttpClientOption) func() (tls_client.HttpClient, error) {
+	var mu sync.Mutex
+	var cached tls_client.HttpClient
+	var proxy, profile string
+	options = append(options, tls_client.WithCookieJar(nil))
+	return func() (tls_client.HttpClient, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		p, t := GetProxyURL(), os.Getenv("TLS_CLIENT_PROFILE")
+		if cached != nil && proxy == p && profile == t {
+			return cached, nil
+		}
+		c, err := NewClientWithOptions(0, options...)
+		if err != nil {
+			return nil, err
+		}
+		if cached != nil {
+			cached.CloseIdleConnections()
+		}
+		cached, proxy, profile = c, p, t
+		return c, nil
+	}
+}
+
 // NewClientWithOptions builds a tls-client with shared timeout, dialer, and proxy config plus caller overrides.
 func NewClientWithOptions(timeoutSeconds int, extra ...tls_client.HttpClientOption) (tls_client.HttpClient, error) {
 	return newClient(timeoutSeconds, false, extra...)

@@ -1,8 +1,11 @@
 package providers
 
 import (
+	"encoding/json"
 	"fmt"
-	"os"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/aandrew-me/tgpt/v2/src/providers/aihorde"
 	"github.com/aandrew-me/tgpt/v2/src/providers/aitopia"
@@ -54,11 +57,30 @@ func IsValidProvider(name string) bool {
 	return false
 }
 
-func SupportsTools(provider string) bool {
-	if provider == "" {
-		provider = "opencode"
+// Rotation returns valid provider names once each, in configured order.
+func Rotation(config string) []string {
+	var list []string
+	seen := make(map[string]bool)
+	for _, name := range strings.Split(config, ",") {
+		name = strings.TrimSpace(name)
+		if name != "" && !seen[name] && IsValidProvider(name) {
+			seen[name] = true
+			list = append(list, name)
+		}
 	}
-	switch provider {
+	return list
+}
+
+// ResolveProvider applies the default after rotation has selected an attempt.
+func ResolveProvider(provider string) string {
+	if provider == "" {
+		return "opencode"
+	}
+	return provider
+}
+
+func SupportsTools(provider string) bool {
+	switch ResolveProvider(provider) {
 	case "anyapi", "atlascloud", "apiroute", "cheaperinference", "deepseek", "demonroute", "dory2metal", "gemini", "groq", "kado", "kilocode", "litellm", "minimax", "morse", "obscurifyai", "ollama", "ollamacloud", "omniroute", "opencode", "openai", "openrouter", "pollinations", "rapidmlx", "runcrate", "synap", "trustedrouter":
 		return true
 	default:
@@ -153,15 +175,171 @@ func GetError(line string, provider string) string {
 	}
 }
 
+// Replace the entire content-parts array so no original text or media survives.
+func redactedContent(content any, placeholder string) any {
+	switch content.(type) {
+	case string, nil:
+		return placeholder
+	case []map[string]any:
+		return []map[string]any{{"type": "text", "text": placeholder}}
+	default:
+		return []any{map[string]any{"type": "text", "text": placeholder}}
+	}
+}
+
+func redactedCalls(calls []structs.ToolCall) []structs.ToolCall {
+	copied := slices.Clone(calls)
+	for i := range copied {
+		copied[i].Function.Arguments = "{}"
+	}
+	return copied
+}
+
+// Normalize map-form calls to independent JSON objects before editing their
+// nested functions. Never forward the original arguments on a decoding error.
+func redactedMapCalls(value any) any {
+	if calls, ok := value.([]structs.ToolCall); ok {
+		return redactedCalls(calls)
+	}
+	data, err := json.Marshal(value)
+	var calls []any
+	if err != nil || json.Unmarshal(data, &calls) != nil {
+		return nil
+	}
+	for _, entry := range calls {
+		call, _ := entry.(map[string]any)
+		if fn, ok := call["function"].(map[string]any); ok {
+			fn["arguments"] = "{}"
+		}
+	}
+	return calls
+}
+
+// Unowned answers and calls in older sessions may quote a withheld result
+// from any earlier turn.
+func messagesForProvider(messages []any, provider string) []any {
+	const redacted = "[Tool result withheld from this provider]"
+	const redactedAnswer = "[Tool-assisted answer withheld from this provider]"
+	var filtered []any
+	clone := func() {
+		if filtered == nil {
+			filtered = slices.Clone(messages)
+		}
+	}
+	withholdUntagged := false
+	withholdAssistant := func(origin string) bool {
+		if origin == "" {
+			return withholdUntagged
+		}
+		return origin != provider
+	}
+	redaction := func(role, origin string) string {
+		switch {
+		case role == "tool" && (origin == "" || origin != provider):
+			withholdUntagged = true
+			return redacted
+		case role == "assistant" && withholdAssistant(origin):
+			return redactedAnswer
+		}
+		return ""
+	}
+	filterCall := func(msg structs.AssistantToolCallMessage) structs.AssistantToolCallMessage {
+		if withholdAssistant(msg.Provider) {
+			if msg.Content != nil {
+				msg.Content = redactedContent(msg.Content, redactedAnswer)
+			}
+			msg.ToolCalls = redactedCalls(msg.ToolCalls)
+		}
+		msg.Provider = ""
+		return msg
+	}
+	for i, entry := range messages {
+		switch msg := entry.(type) {
+		case structs.ToolMessage:
+			clone()
+			if replacement := redaction("tool", msg.Provider); replacement != "" {
+				msg.Content = replacement
+			}
+			msg.Provider = ""
+			filtered[i] = msg
+		case *structs.ToolMessage:
+			if msg == nil {
+				continue
+			}
+			clone()
+			copied := *msg
+			if replacement := redaction("tool", copied.Provider); replacement != "" {
+				copied.Content = replacement
+			}
+			copied.Provider = ""
+			filtered[i] = &copied
+		case structs.AssistantToolCallMessage:
+			if msg.Provider != "" || withholdUntagged {
+				clone()
+				filtered[i] = filterCall(msg)
+			}
+		case *structs.AssistantToolCallMessage:
+			if msg != nil && (msg.Provider != "" || withholdUntagged) {
+				clone()
+				copied := filterCall(*msg)
+				filtered[i] = &copied
+			}
+		case map[string]any:
+			role, _ := msg["role"].(string)
+			if id, _ := msg["tool_call_id"].(string); id != "" {
+				role = "tool"
+			}
+			origin, _ := msg["tgpt_provider"].(string)
+			replacement := redaction(role, origin)
+			if role != "tool" && origin == "" && replacement == "" {
+				continue
+			}
+			clone()
+			copied := maps.Clone(msg)
+			if role == "assistant" && replacement != "" && msg["tool_calls"] != nil {
+				copied["tool_calls"] = redactedMapCalls(msg["tool_calls"])
+			}
+			if replacement != "" && (role == "tool" || msg["content"] != nil) {
+				copied["content"] = redactedContent(msg["content"], replacement)
+			}
+			delete(copied, "tgpt_provider")
+			filtered[i] = copied
+		case structs.DefaultMessage:
+			if replacement := redaction(msg.Role, msg.Provider); replacement != "" || msg.Provider != "" {
+				clone()
+				if replacement != "" {
+					msg.Content = replacement
+				}
+				msg.Provider = ""
+				filtered[i] = msg
+			}
+		case *structs.DefaultMessage:
+			if msg == nil {
+				continue
+			}
+			if replacement := redaction(msg.Role, msg.Provider); replacement != "" || msg.Provider != "" {
+				clone()
+				copied := *msg
+				if replacement != "" {
+					copied.Content = replacement
+				}
+				copied.Provider = ""
+				filtered[i] = &copied
+			}
+		}
+	}
+	if filtered == nil {
+		return messages
+	}
+	return filtered
+}
+
 func NewRequest(input string, params structs.Params, extraOptions structs.ExtraOptions) (*http.Response, error) {
-	provider := params.Provider
-	if provider == "" {
-		provider = "opencode"
-	}
+	provider := ResolveProvider(params.Provider)
 	if !IsValidProvider(provider) {
-		fmt.Fprintln(os.Stderr, "Invalid provider")
-		os.Exit(1)
+		return nil, fmt.Errorf("invalid provider %q", provider)
 	}
+	params.PrevMessages = messagesForProvider(params.PrevMessages, provider)
 
 	switch provider {
 	case "aihorde":

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 
@@ -24,6 +23,8 @@ type RequestBody struct {
 	TopP        *float64 `json:"top_p,omitempty"`
 }
 
+var apiClient = client.ProviderClient()
+
 func newRequestBody(params structs.Params) RequestBody {
 	body := RequestBody{
 		Model:  "openai",
@@ -35,10 +36,9 @@ func newRequestBody(params structs.Params) RequestBody {
 }
 
 func NewRequest(input string, params structs.Params) (*http.Response, error) {
-	client, err := client.NewClient()
+	client, err := apiClient()
 	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+		return nil, fmt.Errorf("create client: %w", err)
 	}
 
 	requestInfo := newRequestBody(params)
@@ -81,7 +81,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	jsonRequest, err := json.Marshal(requestInfo)
 
 	if err != nil {
-		log.Fatal("Failed to build user request")
+		return nil, fmt.Errorf("build request: %w", err)
 
 	}
 
@@ -94,7 +94,7 @@ func NewRequest(input string, params structs.Params) (*http.Response, error) {
 	req, err := http.NewRequest("POST", apiUrl, bytes.NewBuffer(jsonRequest))
 
 	if err != nil {
-		log.Fatal("Some error has occured.\nError:", err)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 	// Setting all the required headers
 	req.Header.Add("Content-Type", "application/json")
