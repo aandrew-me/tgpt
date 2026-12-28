@@ -66,6 +66,7 @@ var AllBuiltinTools = []string{
 	"web_search_parallel",
 	"web_search_specstream",
 	"web_search_searchapi",
+	"web_search_serpapi",
 	"web_search_webrouter",
 	"read_directory",
 	"read_file",
@@ -516,6 +517,30 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 				return "", fmt.Errorf("search failed: %w", err)
 			}
 			return res, nil
+		})
+	}
+
+	// web_search_serpapi
+	if shouldRegister("web_search_serpapi") {
+		r.Register(ToolSpec{
+			Type: "function",
+			Function: FunctionSpec{
+				Name:        "web_search_serpapi",
+				Description: "Search Google via SerpApi for up to five organic results (requires SERPAPI_API_KEY)",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"query": map[string]any{
+							"type":        "string",
+							"description": "The search query, optionally including a site:domain filter",
+						},
+					},
+					"required": []string{"query"},
+				},
+			},
+		}, func(ctx context.Context, args map[string]any) (string, error) {
+			query, _ := args["query"].(string)
+			return search.PerformSerpApiSearch(ctx, search.SearchParams{Query: query, NumResults: 5}, false)
 		})
 	}
 

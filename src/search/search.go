@@ -1116,6 +1116,7 @@ func extractContent(pageURL string) (string, error) {
 
 	// Use is-fast to extract content
 	cmd := exec.CommandContext(ctx, "is-fast", "--direct", pageURL, "--piped")
+	cmd.Env = append(cmd.Environ(), "SERPAPI_API_KEY=")
 
 	output, err := cmd.Output()
 	if err != nil {
@@ -1373,6 +1374,8 @@ func ProcessSearchWithConfirmation(userInput string, aiParams structs.Params, ve
 		return PerformSpecStreamSearch(searchParams, verbose)
 	case "searchapi":
 		return PerformSearchapiSearch(searchParams, verbose)
+	case "serpapi":
+		return PerformSerpApiSearch(context.Background(), searchParams, verbose)
 	case "webrouter":
 		return PerformWebRouterSearch(context.Background(), searchParams, verbose)
 	}
