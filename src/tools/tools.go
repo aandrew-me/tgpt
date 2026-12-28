@@ -999,7 +999,10 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 				// A plain word is a file name ("Makefile") or an extension ("go", ".go").
 				includes = append(includes, "*."+strings.TrimPrefix(include, "."))
 			}
-			included := globMatcher(includes...)
+			included, err := globMatcher(includes...)
+			if err != nil {
+				return "", fmt.Errorf("invalid include filter: %w", err)
+			}
 
 			info, err := os.Stat(searchPath)
 			if err != nil {
@@ -1147,9 +1150,12 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			var matches []string
 			maxMatches := 500
 
-			matchesPattern := globMatcher(pattern)
+			matchesPattern, err := globMatcher(pattern)
+			if err != nil {
+				return "", fmt.Errorf("invalid glob pattern: %w", err)
+			}
 
-			err := filepath.WalkDir(searchPath, func(p string, d fs.DirEntry, err error) error {
+			err = filepath.WalkDir(searchPath, func(p string, d fs.DirEntry, err error) error {
 				if err != nil {
 					return nil
 				}
@@ -1376,12 +1382,16 @@ func toCRLF(s string) string {
 
 // globMatcher returns a function that reports whether a path relative to the search root matches
 // any of the glob patterns. A pattern without "/" is matched against the last path element only.
-func globMatcher(patterns ...string) func(relPath string) bool {
+func globMatcher(patterns ...string) (func(relPath string) bool, error) {
 	var matchers []func(rel string) bool
 	for _, pattern := range patterns {
 		pattern = filepath.ToSlash(pattern)
 		hasPath := strings.Contains(pattern, "/")
-		for _, glob := range expandBraces(pattern) {
+		globs, err := expandBraces(pattern)
+		if err != nil {
+			return nil, err
+		}
+		for _, glob := range globs {
 			// Relative paths never start with "./", so "./src/*.go" must match as "src/*.go".
 			for strings.HasPrefix(glob, "./") {
 				glob = glob[2:]
@@ -1411,12 +1421,35 @@ func globMatcher(patterns ...string) func(relPath string) bool {
 			}
 		}
 		return false
-	}
+	}, nil
 }
+
+// maxBraceExpansions limits how many patterns one pattern can expand to: every "{a,b}" doubles them.
+const maxBraceExpansions = 1000
 
 // expandBraces turns "*.{ts,tsx}" into "*.ts" and "*.tsx". As in a shell, braces that are
 // unbalanced or hold no comma are left as they are.
-func expandBraces(pattern string) []string {
+func expandBraces(pattern string) ([]string, error) {
+	var expanded []string
+	pending := []string{pattern}
+	for len(pending) > 0 {
+		next := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		alternatives := expandFirstBraces(next)
+		if alternatives == nil {
+			expanded = append(expanded, next)
+			continue
+		}
+		pending = append(pending, alternatives...)
+		if len(expanded)+len(pending) > maxBraceExpansions {
+			return nil, fmt.Errorf("braces expand to more than %d patterns", maxBraceExpansions)
+		}
+	}
+	return expanded, nil
+}
+
+// expandFirstBraces expands the first "{a,b}" of pattern, or returns nil if there is none.
+func expandFirstBraces(pattern string) []string {
 	for start := range len(pattern) {
 		if pattern[start] != '{' {
 			continue
@@ -1441,14 +1474,14 @@ func expandBraces(pattern string) []string {
 			if parts == nil {
 				break
 			}
-			var expanded []string
-			for _, part := range append(parts, pattern[from:i]) {
-				expanded = append(expanded, expandBraces(pattern[:start]+part+pattern[i+1:])...)
+			parts = append(parts, pattern[from:i])
+			for j, part := range parts {
+				parts[j] = pattern[:start] + part + pattern[i+1:]
 			}
-			return expanded
+			return parts
 		}
 	}
-	return []string{pattern}
+	return nil
 }
 
 func compileDoubleStarGlob(pattern string) (*regexp.Regexp, error) {

@@ -689,6 +689,17 @@ func TestGrepIncludeAndGlobPatterns(t *testing.T) {
 		}
 	}
 
+	// Every brace group multiplies the patterns, so a long row of them is refused instead of expanded.
+	many := strings.Repeat("{a,b}", 40)
+	for tool, args := range map[string]string{
+		"glob": `{"pattern": "` + many + `"}`,
+		"grep": `{"pattern": "needle", "include": "` + many + `"}`,
+	} {
+		if _, err := r.Execute(context.Background(), tool, args); err == nil || !strings.Contains(err.Error(), "braces expand to more than") {
+			t.Errorf("%s with 40 brace groups: got error %v, want the expansion limit", tool, err)
+		}
+	}
+
 	// The search path can also be a single file.
 	file := filepath.Join(dir, "src", "view.tsx")
 	if got := run("grep", map[string]string{"path": file, "pattern": "needle", "include": "**/*.{ts,tsx}"}); got != "src/view.tsx" {
