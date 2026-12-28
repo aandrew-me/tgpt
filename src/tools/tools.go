@@ -973,7 +973,7 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 						},
 						"include": map[string]any{
 							"type":        "string",
-							"description": "Optional file pattern filter (e.g. '*.go' or 'go')",
+							"description": "Optional file filter: a glob (e.g. '*.go', '**/*.{ts,tsx}', 'src/**/*.go'; with a '/' it is matched against the path relative to 'path'), or a plain file name or extension (e.g. 'package.json', 'go')",
 						},
 					},
 					"required": []string{"pattern"},
@@ -994,9 +994,12 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 				searchPath = "."
 			}
 			include, _ := args["include"].(string)
-			if include != "" && !strings.Contains(include, "*") && !strings.HasPrefix(include, ".") {
-				include = "*." + include
+			includes := []string{include}
+			if !strings.ContainsAny(filepath.ToSlash(include), "*/") {
+				// A plain word is a file name ("Makefile") or an extension ("go", ".go").
+				includes = append(includes, "*."+strings.TrimPrefix(include, "."))
 			}
+			included := globMatcher(includes...)
 
 			info, err := os.Stat(searchPath)
 			if err != nil {
@@ -1007,12 +1010,9 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			matchCount := 0
 			maxMatches := 200
 
-			searchFile := func(filePath string) error {
-				if include != "" {
-					matched, err := filepath.Match(include, filepath.Base(filePath))
-					if err != nil || !matched {
-						return nil
-					}
+			searchFile := func(filePath, relPath string) error {
+				if include != "" && !included(relPath) {
+					return nil
 				}
 
 				f, err := os.Open(filePath)
@@ -1068,7 +1068,7 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			}
 
 			if !info.IsDir() {
-				_ = searchFile(searchPath)
+				_ = searchFile(searchPath, filepath.Base(searchPath))
 			} else {
 				err = filepath.WalkDir(searchPath, func(p string, d fs.DirEntry, err error) error {
 					if err != nil {
@@ -1088,7 +1088,8 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 					if matchCount >= maxMatches {
 						return filepath.SkipAll
 					}
-					return searchFile(p)
+					relPath, _ := filepath.Rel(searchPath, p)
+					return searchFile(p, relPath)
 				})
 				if err != nil {
 					return "", fmt.Errorf("search failed: %w", err)
@@ -1123,7 +1124,7 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 					"properties": map[string]any{
 						"pattern": map[string]any{
 							"type":        "string",
-							"description": "Glob pattern to match files (e.g. '*.go', '**/*.json', 'src/*.go')",
+							"description": "Glob pattern to match files (e.g. '*.go', '**/*.json', 'src/*.{ts,tsx}')",
 						},
 						"path": map[string]any{
 							"type":        "string",
@@ -1146,17 +1147,7 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			var matches []string
 			maxMatches := 500
 
-			cleanPattern := filepath.ToSlash(pattern)
-			hasPath := strings.Contains(cleanPattern, "/")
-			// The pattern is matched against paths relative to searchPath,
-			// which never start with "./", so "./src/*.go" must match as "src/*.go".
-			for strings.HasPrefix(cleanPattern, "./") {
-				cleanPattern = cleanPattern[2:]
-			}
-			var doubleStarRe *regexp.Regexp
-			if hasPath && strings.Contains(cleanPattern, "**") {
-				doubleStarRe, _ = compileDoubleStarGlob(cleanPattern)
-			}
+			matchesPattern := globMatcher(pattern)
 
 			err := filepath.WalkDir(searchPath, func(p string, d fs.DirEntry, err error) error {
 				if err != nil {
@@ -1177,22 +1168,8 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 				if relPath == "." {
 					return nil
 				}
-				slashRel := filepath.ToSlash(relPath)
 
-				var matched bool
-				if hasPath {
-					if doubleStarRe != nil {
-						matched = doubleStarRe.MatchString(slashRel)
-					} else if !strings.Contains(cleanPattern, "**") {
-						// Both sides use "/" here, so use path.Match: on Windows,
-						// filepath.Match lets "*" and "?" match "/" as well.
-						matched, _ = path.Match(cleanPattern, slashRel)
-					}
-				} else {
-					matched, _ = filepath.Match(pattern, d.Name())
-				}
-
-				if matched {
+				if matchesPattern(relPath) {
 					if d.IsDir() {
 						matches = append(matches, p+"/")
 					} else {
@@ -1395,6 +1372,83 @@ func exaFetchAllowed(rawURL string) bool {
 
 func toCRLF(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
+}
+
+// globMatcher returns a function that reports whether a path relative to the search root matches
+// any of the glob patterns. A pattern without "/" is matched against the last path element only.
+func globMatcher(patterns ...string) func(relPath string) bool {
+	var matchers []func(rel string) bool
+	for _, pattern := range patterns {
+		pattern = filepath.ToSlash(pattern)
+		hasPath := strings.Contains(pattern, "/")
+		for _, glob := range expandBraces(pattern) {
+			// Relative paths never start with "./", so "./src/*.go" must match as "src/*.go".
+			for strings.HasPrefix(glob, "./") {
+				glob = glob[2:]
+			}
+			if hasPath && strings.Contains(glob, "**") {
+				if re, err := compileDoubleStarGlob(glob); err == nil {
+					matchers = append(matchers, re.MatchString)
+				}
+				continue
+			}
+			matchers = append(matchers, func(rel string) bool {
+				if !hasPath {
+					rel = path.Base(rel)
+				}
+				// Both sides use "/" here, so use path.Match: on Windows,
+				// filepath.Match lets "*" and "?" match "/" as well.
+				matched, _ := path.Match(glob, rel)
+				return matched
+			})
+		}
+	}
+	return func(relPath string) bool {
+		rel := filepath.ToSlash(relPath)
+		for _, matches := range matchers {
+			if matches(rel) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// expandBraces turns "*.{ts,tsx}" into "*.ts" and "*.tsx". As in a shell, braces that are
+// unbalanced or hold no comma are left as they are.
+func expandBraces(pattern string) []string {
+	for start := range len(pattern) {
+		if pattern[start] != '{' {
+			continue
+		}
+		var parts []string
+		depth, from := 0, start+1
+		for i := start; i < len(pattern); i++ {
+			switch pattern[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+			case ',':
+				if depth == 1 {
+					parts = append(parts, pattern[from:i])
+					from = i + 1
+				}
+			}
+			if depth > 0 {
+				continue
+			}
+			if parts == nil {
+				break
+			}
+			var expanded []string
+			for _, part := range append(parts, pattern[from:i]) {
+				expanded = append(expanded, expandBraces(pattern[:start]+part+pattern[i+1:])...)
+			}
+			return expanded
+		}
+	}
+	return []string{pattern}
 }
 
 func compileDoubleStarGlob(pattern string) (*regexp.Regexp, error) {
