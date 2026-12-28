@@ -25,6 +25,7 @@
 - [OpenCode](https://opencode.ai) (Free, uses opencode.ai/zen API, default model deepseek-v4-flash-free, default API key `public`, supports OPENCODE_API_KEY / OPENCODE_MODEL / OPENCODE_URL env vars)
 - [OpenRouter](https://openrouter.ai/) (OpenAI-compatible API, default model `openrouter/free`, supports `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_URL`, and `OPENROUTER_BASE_URL` env vars)
 - [Pollinations](https://pollinations.ai/) ([Many free models](https://text.pollinations.ai/models))
+- [dory2-metal](https://github.com/maralski/dory2-metal) (NVIDIA's Dory2.0-4B on the GPU of an Apple Silicon Mac, OpenAI-compatible, free, default base URL `http://localhost:8427/v1`, default model `dory2-4b`; `dory2-4b-k1` to `dory2-4b-k4` trade speed for quality; supports `DORY2_METAL_MODEL`, `DORY2_METAL_URL`, `DORY2_METAL_BASE_URL`, and optional `DORY2_METAL_API_KEY`)
 - [Gemini](https://gemini.google.com) (Require a free API keys, supports [many models](https://ai.google.dev/gemini-api/docs/models/gemini), default model `gemini-3.6-flash`)
 - PowerBrain (Free)
 - [Rapid-MLX](https://github.com/raullenchai/Rapid-MLX) (Local models on Apple Silicon, OpenAI-compatible, free, default base URL `http://localhost:8000/v1`, default model `default` (the loaded model), supports `RAPID_MLX_MODEL`, `RAPID_MLX_URL`, `RAPID_MLX_BASE_URL`, and optional `RAPID_MLX_API_KEY`)
