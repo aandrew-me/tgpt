@@ -14,8 +14,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/aandrew-me/tgpt/v2/src/bubbletea"
@@ -1102,6 +1100,13 @@ func PerformSofyaSearch(params SearchParams, verbose bool) (string, error) {
 
 // extractContent extracts the main content from a web page using is-fast
 func extractContent(pageURL string) (string, error) {
+	return extractContentContext(context.Background(), pageURL)
+}
+
+func extractContentContext(ctx context.Context, pageURL string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	// Check if is-fast binary exists
 	if _, err := exec.LookPath("is-fast"); err != nil {
 		return "", fmt.Errorf("is-fast binary not found in PATH. Please install it from https://github.com/Magic-JD/is-fast")
@@ -1111,16 +1116,19 @@ func extractContent(pageURL string) (string, error) {
 	pageURL = strings.Replace(pageURL, "www.reddit.com", "old.reddit.com", 1)
 
 	// Add timeout context
-	ctx, cancel := context.WithTimeout(context.Background(), extractionTimeout)
+	extractionCtx, cancel := context.WithTimeout(ctx, extractionTimeout)
 	defer cancel()
 
 	// Use is-fast to extract content
-	cmd := exec.CommandContext(ctx, "is-fast", "--direct", pageURL, "--piped")
+	cmd := exec.CommandContext(extractionCtx, "is-fast", "--direct", pageURL, "--piped")
 	cmd.Env = append(cmd.Environ(), "SERPAPI_API_KEY=")
 
 	output, err := cmd.Output()
 	if err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", ctxErr
+		}
+		if extractionCtx.Err() == context.DeadlineExceeded {
 			return "", fmt.Errorf("content extraction timed out for %s", pageURL)
 		}
 		return "", fmt.Errorf("is-fast extraction failed: %v", err)
@@ -1399,7 +1407,7 @@ func PerformSearchWithParams(params SearchParams, verbose bool) (string, error) 
 		return "", fmt.Errorf("search failed: %v", err)
 	}
 
-	extractContentForResults(results, verbose)
+	extractContentForResults(context.Background(), results, verbose, extractContentContext)
 
 	// Format results for AI synthesis
 	return formatResultsForAI(results, params.Query), nil
@@ -1420,7 +1428,7 @@ func PerformSerpingapiSearchWithParams(params SearchParams, verbose bool) (strin
 		return "", fmt.Errorf("search failed: %v", err)
 	}
 
-	extractContentForResults(results, verbose)
+	extractContentForResults(context.Background(), results, verbose, extractContentContext)
 
 	// Format results for AI synthesis
 	return formatResultsForAI(results, params.Query), nil
@@ -1441,14 +1449,14 @@ func PerformSerplySearchWithParams(params SearchParams, verbose bool) (string, e
 		return "", fmt.Errorf("search failed: %v", err)
 	}
 
-	extractContentForResults(results, verbose)
+	extractContentForResults(context.Background(), results, verbose, extractContentContext)
 
 	// Format results for AI synthesis
 	return formatResultsForAI(results, params.Query), nil
 }
 
-// extractContentForResults fetches page content for each result concurrently and fills in Content
-func extractContentForResults(results []SearchResult, verbose bool) {
+// extractContentForResults fetches page content concurrently until all results are processed or ctx ends.
+func extractContentForResults(ctx context.Context, results []SearchResult, verbose bool, extract func(context.Context, string) (string, error)) error {
 	type contentResult struct {
 		index   int
 		content string
@@ -1457,38 +1465,49 @@ func extractContentForResults(results []SearchResult, verbose bool) {
 
 	// Limit concurrent extractions to prevent overwhelming the system
 	sem := make(chan struct{}, maxConcurrentExtractions)
-	var wg sync.WaitGroup
 	resultChan := make(chan contentResult)
 
-	var failedCount int64
-
 	for i := range results {
-		wg.Add(1)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		go func(idx int, url string) {
-			defer wg.Done()
-
-			// Acquire semaphore
-			sem <- struct{}{}
+			select {
+			case <-ctx.Done():
+				return
+			case sem <- struct{}{}:
+			}
 			defer func() { <-sem }()
+			if ctx.Err() != nil {
+				return
+			}
 
 			if verbose {
 				fmt.Printf("Extracting content from result %d: %s\n", idx+1, url)
 			}
 
-			content, err := extractContent(url)
-			resultChan <- contentResult{index: idx, content: content, err: err}
+			content, err := extract(ctx, url)
+			select {
+			case resultChan <- contentResult{index: idx, content: content, err: err}:
+			case <-ctx.Done():
+			}
 		}(i, results[i].URL)
 	}
 
-	go func() {
-		wg.Wait()
-		close(resultChan)
-	}()
-
 	// Collect results
-	for result := range resultChan {
+	failedCount := 0
+	for range results {
+		var result contentResult
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case result = <-resultChan:
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if result.err != nil {
-			atomic.AddInt64(&failedCount, 1)
+			failedCount++
 			// Always provide user feedback for failures
 			fmt.Fprintf(os.Stderr, "Warning: Failed to extract content from result %d\n", result.index+1)
 			if verbose {
@@ -1503,9 +1522,10 @@ func extractContentForResults(results []SearchResult, verbose bool) {
 	}
 
 	// Report summary if there were failures
-	if finalFailedCount := atomic.LoadInt64(&failedCount); finalFailedCount > 0 {
-		fmt.Fprintf(os.Stderr, "Note: Failed to extract content from %d out of %d results\n", finalFailedCount, len(results))
+	if failedCount > 0 {
+		fmt.Fprintf(os.Stderr, "Note: Failed to extract content from %d out of %d results\n", failedCount, len(results))
 	}
+	return ctx.Err()
 }
 
 // callLLMForOptimization calls the LLM to optimize search parameters
