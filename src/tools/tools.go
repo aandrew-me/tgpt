@@ -995,9 +995,17 @@ func (r *Registry) registerBuiltinTools(selectedTools ...string) {
 			}
 			include, _ := args["include"].(string)
 			includes := []string{include}
-			if !strings.ContainsAny(filepath.ToSlash(include), "*/") {
-				// A plain word is a file name ("Makefile") or an extension ("go", ".go").
-				includes = append(includes, "*."+strings.TrimPrefix(include, "."))
+			if !strings.Contains(filepath.ToSlash(include), "/") {
+				names, err := expandBraces(include)
+				if err != nil {
+					return "", fmt.Errorf("invalid include filter: %w", err)
+				}
+				for _, name := range names {
+					// A plain word is a file name ("Makefile") or an extension ("go", ".go").
+					if !strings.Contains(name, "*") {
+						includes = append(includes, "*."+strings.TrimPrefix(name, "."))
+					}
+				}
 			}
 			included, err := globMatcher(includes...)
 			if err != nil {

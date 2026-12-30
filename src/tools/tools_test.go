@@ -684,6 +684,8 @@ func TestGrepIncludeAndGlobPatterns(t *testing.T) {
 		{"go", "app.go src/helper.go"},
 		{".go", "app.go src/helper.go"},
 		{"json", "package.json src/package.json"},
+		{"{.go,json}", "app.go package.json src/helper.go src/package.json"},
+		{"{Makefile,*.tsx,.go}", "Makefile app.go src/helper.go src/view.tsx test/view.tsx"},
 		{"ackage.json", ""},
 	} {
 		if got := run("grep", map[string]string{"path": dir, "pattern": "needle", "include": tc.include}); got != tc.want {
