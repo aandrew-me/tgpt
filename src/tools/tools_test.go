@@ -664,6 +664,8 @@ func TestGrepIncludeAndGlobPatterns(t *testing.T) {
 		{"*.{go,ts{,x}}", "app.go app.ts src/helper.go src/nested/deep.ts src/view.tsx test/view.tsx {id}.ts"},
 		{"{id}.*", "{id}.ts"},
 		{"*.{go,ts", ""},
+		{"[{,}]id*", "{id}.ts"},
+		{`\{app,id\}.go`, ""},
 		{"package.json", "package.json src/package.json"},
 		{"src/package.json", "src/package.json"},
 	}

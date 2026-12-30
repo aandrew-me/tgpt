@@ -1450,13 +1450,13 @@ func expandBraces(pattern string) ([]string, error) {
 
 // expandFirstBraces expands the first "{a,b}" of pattern, or returns nil if there is none.
 func expandFirstBraces(pattern string) []string {
-	for start := range len(pattern) {
+	for start := 0; start < len(pattern); start += globTokenLen(pattern[start:]) {
 		if pattern[start] != '{' {
 			continue
 		}
 		var parts []string
 		depth, from := 0, start+1
-		for i := start; i < len(pattern); i++ {
+		for i := start; i < len(pattern); i += globTokenLen(pattern[i:]) {
 			switch pattern[i] {
 			case '{':
 				depth++
@@ -1482,6 +1482,25 @@ func expandFirstBraces(pattern string) []string {
 		}
 	}
 	return nil
+}
+
+// globTokenLen returns the length of the escaped character, character class or
+// single byte that pattern starts with. Braces in the first two are literal.
+func globTokenLen(pattern string) int {
+	switch pattern[0] {
+	case '\\':
+		return min(2, len(pattern))
+	case '[':
+		for i := 1; i < len(pattern); i++ {
+			switch pattern[i] {
+			case '\\':
+				i++
+			case ']':
+				return i + 1
+			}
+		}
+	}
+	return 1
 }
 
 func compileDoubleStarGlob(pattern string) (*regexp.Regexp, error) {
