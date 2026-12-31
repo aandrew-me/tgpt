@@ -656,27 +656,6 @@ func TestRegisterSearchapiTool(t *testing.T) {
 	}
 }
 
-func TestSerpApiToolSelection(t *testing.T) {
-	t.Setenv("SERPAPI_API_KEY", " ")
-	selected, ok := ParseToolList("web_search_serpapi")
-	if !ok {
-		t.Fatal("SerpApi tool not selectable")
-	}
-	r := NewRegistry()
-	r.RegisterBuiltinTools(selected...)
-	if !r.Has("web_search_serpapi") || r.Has("web_search_searchapi") {
-		t.Fatal("expected only the SerpApi tool")
-	}
-	for _, args := range []string{`{}`, `{"query":" "}`, `{"query":42}`} {
-		if _, err := r.Execute(t.Context(), "web_search_serpapi", args); err == nil || !strings.Contains(err.Error(), "query") {
-			t.Fatalf("expected invalid query error, got %v", err)
-		}
-	}
-	if _, err := r.Execute(t.Context(), "web_search_serpapi", `{"query":"go"}`); err == nil || !strings.Contains(err.Error(), "SERPAPI_API_KEY") {
-		t.Fatalf("expected missing key error, got %v", err)
-	}
-}
-
 func TestRegisterWebRouterTool(t *testing.T) {
 	r := NewRegistry()
 	r.RegisterBuiltinTools("web_search_webrouter")

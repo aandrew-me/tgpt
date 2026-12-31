@@ -1841,7 +1841,6 @@ var helpTools = []helpOption{
 	{"web_search_sofya", "Search the web using Sofya (requires SOFYA_API_KEY env var)"},
 	{"web_search_specstream", "Search the web using SpecStream (requires SPECSTREAM_API_KEY env var)"},
 	{"web_search_searchapi", "Search the web using SearchApi (requires SEARCHAPI_API_KEY env var)"},
-	{"web_search_serpapi", "Search Google via SerpApi (requires SERPAPI_API_KEY env var)"},
 	{"web_search_webrouter", "Search the web using WebRouter (no API key; needs uv installed)"},
 	{"read_directory", "List the contents of a directory"},
 	{"read_file", "Read and share a file with the requesting provider after confirmation, even with -y."},

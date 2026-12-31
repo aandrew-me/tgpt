@@ -115,9 +115,7 @@ func performSerpApiSearch(ctx context.Context, params SearchParams, verbose bool
 		return "", fmt.Errorf("SerpApi returned no usable result links")
 	}
 	if _, err := exec.LookPath("is-fast"); err == nil {
-		if err := extractContentForResults(ctx, results, verbose, extractContentContext); err != nil {
-			return "", err
-		}
+		extractContentForResults(results, verbose)
 	}
 	formatted := formatResultsForAI(results, params.Query)
 	if err := ctx.Err(); err != nil {

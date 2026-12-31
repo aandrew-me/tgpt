@@ -1,7 +1,6 @@
 package search
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -141,7 +140,7 @@ func PerformSearchapiSearch(params SearchParams, verbose bool) (string, error) {
 		return "", fmt.Errorf("search failed: %v", err)
 	}
 
-	extractContentForResults(context.Background(), results, verbose, extractContentContext)
+	extractContentForResults(results, verbose)
 
 	return formatResultsForAI(results, params.Query), nil
 }

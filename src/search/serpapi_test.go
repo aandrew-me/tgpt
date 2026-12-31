@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 )
 
@@ -89,7 +88,7 @@ func TestSerpApiExtraction(t *testing.T) {
 	}
 	dir := t.TempDir()
 	script := `#!/bin/sh
-test -z "$SERPAPI_API_KEY" && test "$2" = https://go.dev/ && echo "Page text"
+test "$2" = https://go.dev/ && echo "Page text"
 `
 	if err := os.WriteFile(filepath.Join(dir, "is-fast"), []byte(script), 0755); err != nil {
 		t.Fatal(err)
@@ -102,60 +101,7 @@ test -z "$SERPAPI_API_KEY" && test "$2" = https://go.dev/ && echo "Page text"
 	defer srv.Close()
 	got, err := performSerpApiSearch(t.Context(), SearchParams{Query: "go"}, false, srv.URL, srv.Client())
 	if err != nil || !strings.Contains(got, "Content: Page text") {
-		t.Fatalf("expected extraction without passing the key to is-fast: %q, %v", got, err)
-	}
-}
-
-func TestSerpApiExtractionDeadline(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		timeout  time.Duration
-		wantErr  error
-		wantText string
-	}{
-		{name: "deadline", timeout: 50 * time.Millisecond, wantErr: context.DeadlineExceeded},
-		{name: "completes before deadline", timeout: time.Second, wantText: "Page text"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				extractorDone := make(chan error, 1)
-				extract := func(ctx context.Context, _ string) (string, error) {
-					timer := time.NewTimer(400 * time.Millisecond)
-					defer timer.Stop()
-					select {
-					case <-ctx.Done():
-						extractorDone <- ctx.Err()
-						return "", ctx.Err()
-					case <-timer.C:
-						extractorDone <- nil
-						return "Page text", nil
-					}
-				}
-
-				start := time.Now()
-				ctx, cancel := context.WithTimeout(t.Context(), tc.timeout)
-				defer cancel()
-				results := []SearchResult{{URL: "https://go.dev/"}}
-				if err := extractContentForResults(ctx, results, false, extract); !errors.Is(err, tc.wantErr) {
-					t.Fatalf("extraction error = %v, want %v", err, tc.wantErr)
-				}
-				if elapsed := time.Since(start); tc.wantErr != nil && elapsed >= 200*time.Millisecond {
-					t.Fatalf("extraction did not stop promptly: %s", elapsed)
-				}
-				if results[0].Content != tc.wantText {
-					t.Fatalf("extracted content = %q, want %q", results[0].Content, tc.wantText)
-				}
-				synctest.Wait()
-				select {
-				case err := <-extractorDone:
-					if !errors.Is(err, tc.wantErr) {
-						t.Fatalf("extractor error = %v, want %v", err, tc.wantErr)
-					}
-				default:
-					t.Fatal("extractor did not stop with the caller")
-				}
-			})
-		})
+		t.Fatalf("expected extracted page text: %q, %v", got, err)
 	}
 }
 

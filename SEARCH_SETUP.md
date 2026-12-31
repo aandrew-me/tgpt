@@ -120,12 +120,11 @@ Site filters are sent as part of the query (`site:reddit.com ...`). SpecStream i
 ```bash
 tgpt -f --search-provider serpapi "Go release notes on go.dev"
 SEARCH_PROVIDER=serpapi tgpt -if
-tgpt -t web_search_serpapi "Search for site:go.dev Go modules"
 ```
 
-Find mode uses `site:domain` for site filters and limits results locally to the requested count on the first page. The `web_search_serpapi` tool accepts a `query` string and returns up to five results. Each result includes a link and, when available, a title, snippet and date. If `is-fast` is installed, tgpt also fetches page content from those links.
+Find mode uses `site:domain` for site filters and limits results locally to the requested count on the first page. Each result includes a link and, when available, a title, snippet and date. If `is-fast` is installed, tgpt also fetches page content from those links.
 
-Setting the key alone doesn't switch find mode from Exa. As with other built-in tools, `-t` without a list enables all tools, including SerpApi. Tool calls require a model that supports them.
+Setting the key alone doesn't switch find mode from Exa.
 
 ## Serply (API key required, `is-fast` for page content)
 
