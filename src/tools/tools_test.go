@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -609,6 +610,104 @@ func TestGlobToolDotSlashPrefix(t *testing.T) {
 				t.Errorf("%s should not match %q; got:\n%s", tc.pattern, notWant, res)
 			}
 		}
+	}
+}
+
+func TestGrepIncludeAndGlobPatterns(t *testing.T) {
+	dir := t.TempDir()
+	files := []string{
+		"Makefile", "app.go", "app.ts", "package.json", "{id}.ts",
+		"src/helper.go", "src/view.tsx", "src/package.json", "src/nested/deep.ts",
+		"test/view.tsx",
+	}
+	for _, f := range files {
+		p := filepath.Join(dir, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatalf("failed to create directory for %s: %v", f, err)
+		}
+		if err := os.WriteFile(p, []byte("needle"), 0644); err != nil {
+			t.Fatalf("failed to write %s: %v", f, err)
+		}
+	}
+
+	r := NewRegistry()
+	r.RegisterBuiltinTools("grep", "glob")
+
+	// run returns the files a tool reports, relative to dir and in walk order.
+	run := func(tool string, args map[string]string) string {
+		t.Helper()
+		argsJSON, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := r.Execute(context.Background(), tool, string(argsJSON))
+		if err != nil {
+			t.Fatalf("%s %s: %v", tool, argsJSON, err)
+		}
+		var got []string
+		for _, line := range strings.Split(res, "\n") {
+			if rel, ok := strings.CutPrefix(line, dir+string(filepath.Separator)); ok {
+				got = append(got, filepath.ToSlash(strings.TrimSuffix(rel, ":1:needle")))
+			}
+		}
+		return strings.Join(got, " ")
+	}
+
+	both := []struct{ pattern, want string }{
+		{"*.go", "app.go src/helper.go"},
+		{"**/*.go", "app.go src/helper.go"},
+		{"src/*.go", "src/helper.go"},
+		{"./src/**/*.ts", "src/nested/deep.ts"},
+		{"*.{ts,tsx}", "app.ts src/nested/deep.ts src/view.tsx test/view.tsx {id}.ts"},
+		{"src/**/*.{ts,tsx}", "src/nested/deep.ts src/view.tsx"},
+		{"{src,test}/*.tsx", "src/view.tsx test/view.tsx"},
+		{"*.{go,ts{,x}}", "app.go app.ts src/helper.go src/nested/deep.ts src/view.tsx test/view.tsx {id}.ts"},
+		{"{id}.*", "{id}.ts"},
+		{"*.{go,ts", ""},
+		{"[{,}]id*", "{id}.ts"},
+		{`\{app,id\}.go`, ""},
+		{"package.json", "package.json src/package.json"},
+		{"src/package.json", "src/package.json"},
+	}
+	for _, tc := range both {
+		if got := run("glob", map[string]string{"path": dir, "pattern": tc.pattern}); got != tc.want {
+			t.Errorf("glob %q: got %q, want %q", tc.pattern, got, tc.want)
+		}
+		if got := run("grep", map[string]string{"path": dir, "pattern": "needle", "include": tc.pattern}); got != tc.want {
+			t.Errorf("grep include %q: got %q, want %q", tc.pattern, got, tc.want)
+		}
+	}
+
+	// For grep, a plain word is a file name or an extension.
+	for _, tc := range []struct{ include, want string }{
+		{"Makefile", "Makefile"},
+		{"go", "app.go src/helper.go"},
+		{".go", "app.go src/helper.go"},
+		{"json", "package.json src/package.json"},
+		{"{.go,json}", "app.go package.json src/helper.go src/package.json"},
+		{"{Makefile,*.tsx,.go}", "Makefile app.go src/helper.go src/view.tsx test/view.tsx"},
+		{"ackage.json", ""},
+	} {
+		if got := run("grep", map[string]string{"path": dir, "pattern": "needle", "include": tc.include}); got != tc.want {
+			t.Errorf("grep include %q: got %q, want %q", tc.include, got, tc.want)
+		}
+	}
+
+	// Every brace group multiplies the patterns, so a long row of them is refused instead of expanded.
+	many := strings.Repeat("{a,b}", 40)
+	for tool, args := range map[string]string{
+		"glob": `{"pattern": "` + many + `"}`,
+		"grep": `{"pattern": "needle", "include": "` + many + `"}`,
+	} {
+		if _, err := r.Execute(context.Background(), tool, args); err == nil || !strings.Contains(err.Error(), "braces expand to more than") {
+			t.Errorf("%s with 40 brace groups: got error %v, want the expansion limit", tool, err)
+		}
+	}
+
+	// The search path can also be a single file.
+	file := filepath.Join(dir, "src", "view.tsx")
+	if got := run("grep", map[string]string{"path": file, "pattern": "needle", "include": "**/*.{ts,tsx}"}); got != "src/view.tsx" {
+		t.Errorf("grep in a single file: got %q, want src/view.tsx", got)
 	}
 }
 
