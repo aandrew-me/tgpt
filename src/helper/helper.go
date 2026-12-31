@@ -1796,6 +1796,7 @@ var helpSearchNotes = []string{
 	"Sofya requires SOFYA_API_KEY env variable.",
 	"Specstream requires SPECSTREAM_API_KEY env variable.",
 	"Searchapi requires SEARCHAPI_API_KEY env variable (free tier available).",
+	"SerpApi (serpapi) requires SERPAPI_API_KEY (free monthly searches).",
 	"Webrouter works without an API key; it needs uv (uvx) installed.",
 	"Parallel uses anonymous Search MCP with source excerpts; no API key or is-fast required.",
 	"See SEARCH_SETUP.md for google, serpingapi and serply: https://github.com/aandrew-me/tgpt/blob/main/SEARCH_SETUP.md",
