@@ -127,27 +127,33 @@ func OpenImage(path string) error {
 }
 
 func GetLastCodeBlock(markdown string) string {
-	lines := strings.Split(markdown, "\n")
-	var codeBlock []string
-	capturing := false
+	var lastBlock, block []string
+	fence := "" // backticks of the fence that is open, if any
+	indent := 0
 
-	for i := len(lines) - 1; i >= 0; i-- {
-		if strings.HasPrefix(lines[i], "```") {
-			if capturing {
-				capturing = false
-				break
+	// Read top down: which ``` opens a block and which closes it depends on the ones before it.
+	for _, line := range strings.Split(markdown, "\n") {
+		// Blocks inside list items are indented along with their fences
+		trimmed := strings.TrimLeft(line, " \t")
+		lineIndent := len(line) - len(trimmed)
+		info := strings.TrimLeft(trimmed, "`")
+		ticks := trimmed[:len(trimmed)-len(info)]
+
+		if fence == "" {
+			// ```inline code``` on its own line is not a fence
+			if len(ticks) >= 3 && !strings.Contains(info, "`") {
+				fence, indent, block = ticks, lineIndent, nil
 			}
-			capturing = true
 			continue
 		}
-		if capturing {
-			codeBlock = append([]string{lines[i]}, codeBlock...)
+
+		if strings.HasPrefix(ticks, fence) && lineIndent <= indent+3 && strings.TrimSpace(info) == "" {
+			lastBlock, fence = block, ""
+			continue
 		}
+
+		block = append(block, line[min(lineIndent, indent):])
 	}
 
-	if capturing || len(codeBlock) == 0 {
-		return ""
-	}
-
-	return strings.Join(codeBlock, "\n")
+	return strings.Join(lastBlock, "\n")
 }
