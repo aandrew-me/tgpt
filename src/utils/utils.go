@@ -141,11 +141,15 @@ func GetLastCodeBlock(markdown string) string {
 		if !entering || !ok || block.Lines().Len() == 0 {
 			return ast.WalkContinue, nil
 		}
-		// A block that is cut off ends without a fence after its last line
+		// A block that is cut off is not followed by a fence like its first one
 		lines := block.Lines()
+		before := markdown[:strings.LastIndex(markdown[:lines.At(0).Start], "\n")]
+		opening := before[strings.LastIndex(before, "\n")+1:]
+		opening = opening[strings.IndexAny(opening, "`~"):]
+		fence := opening[:len(opening)-len(strings.TrimLeft(opening, opening[:1]))]
 		next, _, _ := strings.Cut(markdown[lines.At(lines.Len()-1).Stop:], "\n")
-		next = strings.Trim(next, " \t\r>")
-		if len(next) >= 3 && strings.Trim(next, "`~") == "" {
+		next = strings.TrimLeft(strings.TrimSpace(next), "> \t")
+		if strings.HasPrefix(next, fence) && strings.Trim(next, fence[:1]) == "" {
 			lastBlock = strings.TrimSuffix(string(lines.Value(source)), "\n")
 		}
 		return ast.WalkContinue, nil

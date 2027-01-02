@@ -74,6 +74,16 @@ func TestGetLastCodeBlock(t *testing.T) {
 			want:     "actual",
 		},
 		{
+			name:     "tilde block with backticks in it",
+			markdown: "> ~~~~sh\n> ls\n> ```\n> ~~~~",
+			want:     "ls\n```",
+		},
+		{
+			name:     "unfinished block before a fence of another kind",
+			markdown: "```sh\nfirst\n```\n- ````sh\n  unfinished\n\n```\nalso unfinished",
+			want:     "first",
+		},
+		{
 			name:     "unfinished block in a list after another block",
 			markdown: "```sh\nfirst\n```\n1. Example:\n   ```sh\n   unfinished\n\noutside",
 			want:     "first",
