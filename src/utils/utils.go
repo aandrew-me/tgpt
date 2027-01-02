@@ -16,6 +16,9 @@ import (
 	crypto_rand "crypto/rand"
 
 	"github.com/fatih/color"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 func GenerateHexString(length int) (string, error) {
@@ -126,28 +129,36 @@ func OpenImage(path string) error {
 	}
 }
 
+// GetLastCodeBlock returns the code of the last finished code block, without the
+// indentation it has inside a list item.
 func GetLastCodeBlock(markdown string) string {
-	lines := strings.Split(markdown, "\n")
-	var codeBlock []string
-	capturing := false
-
-	for i := len(lines) - 1; i >= 0; i-- {
-		if strings.HasPrefix(lines[i], "```") {
-			if capturing {
-				capturing = false
-				break
-			}
-			capturing = true
+	lastBlock := ""
+	for _, lines := range fencedCodeBlocks(markdown) {
+		end := lines.At(lines.Len() - 1).Stop
+		next, _, _ := strings.Cut(markdown[end:], "\n")
+		fence := strings.IndexAny(next, "`~")
+		if fence < 0 {
 			continue
 		}
-		if capturing {
-			codeBlock = append([]string{lines[i]}, codeBlock...)
+		// The next line closed the block if other text in its place would be
+		// part of the block. Otherwise the list or quote around it ended first.
+		blocks := fencedCodeBlocks(markdown[:end] + next[:fence] + "x")
+		if blocks[len(blocks)-1].Len() > lines.Len() {
+			lastBlock = strings.TrimSuffix(string(lines.Value([]byte(markdown))), "\n")
 		}
 	}
+	return lastBlock
+}
 
-	if capturing || len(codeBlock) == 0 {
-		return ""
-	}
-
-	return strings.Join(codeBlock, "\n")
+// fencedCodeBlocks returns the lines of each code block that is not empty.
+func fencedCodeBlocks(markdown string) []*text.Segments {
+	var blocks []*text.Segments
+	document := goldmark.DefaultParser().Parse(text.NewReader([]byte(markdown)))
+	_ = ast.Walk(document, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if block, ok := node.(*ast.FencedCodeBlock); ok && entering && block.Lines().Len() > 0 {
+			blocks = append(blocks, block.Lines())
+		}
+		return ast.WalkContinue, nil
+	})
+	return blocks
 }
