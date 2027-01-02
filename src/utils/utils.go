@@ -132,28 +132,33 @@ func OpenImage(path string) error {
 // GetLastCodeBlock returns the code of the last finished code block, without the
 // indentation it has inside a list item.
 func GetLastCodeBlock(markdown string) string {
-	source := []byte(markdown)
 	lastBlock := ""
-
-	document := goldmark.DefaultParser().Parse(text.NewReader(source))
-	_ = ast.Walk(document, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-		block, ok := node.(*ast.FencedCodeBlock)
-		if !entering || !ok || block.Lines().Len() == 0 {
-			return ast.WalkContinue, nil
+	for _, lines := range fencedCodeBlocks(markdown) {
+		end := lines.At(lines.Len() - 1).Stop
+		next, _, _ := strings.Cut(markdown[end:], "\n")
+		fence := strings.IndexAny(next, "`~")
+		if fence < 0 {
+			continue
 		}
-		// A block that is cut off is not followed by a fence like its first one
-		lines := block.Lines()
-		before := markdown[:strings.LastIndex(markdown[:lines.At(0).Start], "\n")]
-		opening := before[strings.LastIndex(before, "\n")+1:]
-		opening = opening[strings.IndexAny(opening, "`~"):]
-		fence := opening[:len(opening)-len(strings.TrimLeft(opening, opening[:1]))]
-		next, _, _ := strings.Cut(markdown[lines.At(lines.Len()-1).Stop:], "\n")
-		next = strings.TrimLeft(strings.TrimSpace(next), "> \t")
-		if strings.HasPrefix(next, fence) && strings.Trim(next, fence[:1]) == "" {
-			lastBlock = strings.TrimSuffix(string(lines.Value(source)), "\n")
+		// The next line closed the block if other text in its place would be
+		// part of the block. Otherwise the list or quote around it ended first.
+		blocks := fencedCodeBlocks(markdown[:end] + next[:fence] + "x")
+		if blocks[len(blocks)-1].Len() > lines.Len() {
+			lastBlock = strings.TrimSuffix(string(lines.Value([]byte(markdown))), "\n")
+		}
+	}
+	return lastBlock
+}
+
+// fencedCodeBlocks returns the lines of each code block that is not empty.
+func fencedCodeBlocks(markdown string) []*text.Segments {
+	var blocks []*text.Segments
+	document := goldmark.DefaultParser().Parse(text.NewReader([]byte(markdown)))
+	_ = ast.Walk(document, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if block, ok := node.(*ast.FencedCodeBlock); ok && entering && block.Lines().Len() > 0 {
+			blocks = append(blocks, block.Lines())
 		}
 		return ast.WalkContinue, nil
 	})
-
-	return lastBlock
+	return blocks
 }

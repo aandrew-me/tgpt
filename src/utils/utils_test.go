@@ -84,6 +84,21 @@ func TestGetLastCodeBlock(t *testing.T) {
 			want:     "first",
 		},
 		{
+			name:     "unfinished block in a list before a top-level fence",
+			markdown: "```sh\nfirst\n```\n1. Example:\n   ```sh\n   unfinished\n~~~",
+			want:     "first",
+		},
+		{
+			name:     "unfinished block in a quote before a longer block",
+			markdown: "> ````sh\n> unfinished\n```",
+			want:     "",
+		},
+		{
+			name:     "unfinished block in a quote before the same fence",
+			markdown: "> ```sh\n> unfinished\n```",
+			want:     "",
+		},
+		{
 			name:     "unfinished block in a list after another block",
 			markdown: "```sh\nfirst\n```\n1. Example:\n   ```sh\n   unfinished\n\noutside",
 			want:     "first",
