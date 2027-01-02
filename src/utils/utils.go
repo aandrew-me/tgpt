@@ -16,6 +16,9 @@ import (
 	crypto_rand "crypto/rand"
 
 	"github.com/fatih/color"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 func GenerateHexString(length int) (string, error) {
@@ -126,34 +129,27 @@ func OpenImage(path string) error {
 	}
 }
 
+// GetLastCodeBlock returns the code of the last finished code block, without the
+// indentation it has inside a list item.
 func GetLastCodeBlock(markdown string) string {
-	var lastBlock, block []string
-	fence := "" // backticks of the fence that is open, if any
-	indent := 0
+	source := []byte(markdown)
+	lastBlock := ""
 
-	// Read top down: which ``` opens a block and which closes it depends on the ones before it.
-	for _, line := range strings.Split(markdown, "\n") {
-		// Blocks inside list items are indented along with their fences
-		trimmed := strings.TrimLeft(line, " \t")
-		lineIndent := len(line) - len(trimmed)
-		info := strings.TrimLeft(trimmed, "`")
-		ticks := trimmed[:len(trimmed)-len(info)]
-
-		if fence == "" {
-			// ```inline code``` on its own line is not a fence
-			if len(ticks) >= 3 && !strings.Contains(info, "`") {
-				fence, indent, block = ticks, lineIndent, nil
-			}
-			continue
+	document := goldmark.DefaultParser().Parse(text.NewReader(source))
+	_ = ast.Walk(document, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		block, ok := node.(*ast.FencedCodeBlock)
+		if !entering || !ok || block.Lines().Len() == 0 {
+			return ast.WalkContinue, nil
 		}
-
-		if strings.HasPrefix(ticks, fence) && lineIndent <= indent+3 && strings.TrimSpace(info) == "" {
-			lastBlock, fence = block, ""
-			continue
+		// A block that is cut off ends without a fence after its last line
+		lines := block.Lines()
+		next, _, _ := strings.Cut(markdown[lines.At(lines.Len()-1).Stop:], "\n")
+		next = strings.Trim(next, " \t\r>")
+		if len(next) >= 3 && strings.Trim(next, "`~") == "" {
+			lastBlock = strings.TrimSuffix(string(lines.Value(source)), "\n")
 		}
+		return ast.WalkContinue, nil
+	})
 
-		block = append(block, line[min(lineIndent, indent):])
-	}
-
-	return strings.Join(lastBlock, "\n")
+	return lastBlock
 }

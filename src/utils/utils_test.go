@@ -48,6 +48,36 @@ func TestGetLastCodeBlock(t *testing.T) {
 			markdown: "````md\n```sh\nls\n```\n````",
 			want:     "```sh\nls\n```",
 		},
+		{
+			name:     "fence on the line of a list marker",
+			markdown: "1. ```sh\n   ls\n   ```\n\n```sh\nreal\n```",
+			want:     "real",
+		},
+		{
+			name:     "last fence on the line of a list marker",
+			markdown: "- ```sh\n  ls -l\n  ```",
+			want:     "ls -l",
+		},
+		{
+			name:     "backticks in indented code",
+			markdown: "    ```\n\n```sh\nactual\n```",
+			want:     "actual",
+		},
+		{
+			name:     "indented opening fence",
+			markdown: "   ```text\n   before\n      ```\n   after\n   ```",
+			want:     "before\n   ```\nafter",
+		},
+		{
+			name:     "unfinished block in a list before another block",
+			markdown: "1. Example:\n   ```sh\n   unfinished\n\noutside\n\n```sh\nactual\n```",
+			want:     "actual",
+		},
+		{
+			name:     "unfinished block in a list after another block",
+			markdown: "```sh\nfirst\n```\n1. Example:\n   ```sh\n   unfinished\n\noutside",
+			want:     "first",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

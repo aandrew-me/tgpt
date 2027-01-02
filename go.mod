@@ -15,6 +15,7 @@ require (
 	github.com/mark3labs/mcp-go v1.7.0
 	github.com/olekukonko/ts v0.0.0-20171002115256-78ecb04241c0
 	github.com/stretchr/testify v1.12.1
+	github.com/yuin/goldmark v1.8.7
 	golang.design/x/clipboard v0.11.0
 	golang.org/x/mod v0.43.0
 )
@@ -56,7 +57,6 @@ require (
 	github.com/xo/terminfo v1.3.1 // indirect
 	github.com/xyproto/randomstring v1.2.0 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
-	github.com/yuin/goldmark v1.8.7 // indirect
 	go.uber.org/mock v0.6.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.design/x/x11 v0.2.0 // indirect
