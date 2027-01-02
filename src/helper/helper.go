@@ -1532,6 +1532,9 @@ var providerCategories = []providerCategory{
 			{Name: "synap", Description: []string{
 				"OpenAI-compatible Synap API (pay-per-token access to open-weight models). Free to start: sign in with Google and try every model without a card, with daily limits on Synap-hosted models. Prepaid credits or a monthly plan beyond that. Recognizes SYNAP_API_KEY, SYNAP_MODEL, SYNAP_URL and SYNAP_BASE_URL env vars. Default model: qwen3-coder-30b. Site: https://synap402.com/",
 			}},
+			{Name: "traceengine", Description: []string{
+				"Trace Engine: runs open models on your own Mac, Windows and Linux computers. Free and open source. Runs locally at http://127.0.0.1:47631/v1/chat/completions and needs a key from Trace Engine. Recognizes TRACE_ENGINE_API_KEY, TRACE_ENGINE_MODEL, TRACE_ENGINE_URL and TRACE_ENGINE_BASE_URL env vars. Default model: default (the one chosen in Trace Engine). Site: https://github.com/YourTraceApps/trace-engine",
+			}},
 			{Name: "trustedrouter", Description: []string{
 				"OpenAI-compatible TrustedRouter gateway. Free tier: up to 1 million free tokens without a card, then prepaid credits at provider cost + 5.5%. Recognizes TRUSTEDROUTER_API_KEY, TRUSTEDROUTER_MODEL, TRUSTEDROUTER_URL and TRUSTEDROUTER_BASE_URL env vars. Default model: deepseek/deepseek-v4-flash. Model list: https://api.trustedrouter.com/v1/models. Docs: https://trustedrouter.com/docs",
 			}},
