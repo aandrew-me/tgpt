@@ -1558,13 +1558,13 @@ func writeGlobCharClass(b *strings.Builder, pattern string) (int, error) {
 		return 0, path.ErrBadPattern
 	}
 	negated := false
-	if pattern[i] == '^' || pattern[i] == '!' {
+	if pattern[i] == '^' {
 		negated = true
 		i++
 	}
 
 	readRune := func() (rune, error) {
-		if i >= len(pattern) {
+		if i >= len(pattern) || pattern[i] == '-' || pattern[i] == ']' {
 			return 0, path.ErrBadPattern
 		}
 		if pattern[i] == '\\' {
@@ -1606,7 +1606,7 @@ func writeGlobCharClass(b *strings.Builder, pattern string) (int, error) {
 			return 0, err
 		}
 		hi := lo
-		if i < len(pattern) && pattern[i] == '-' && i+1 < len(pattern) && pattern[i+1] != ']' {
+		if i < len(pattern) && pattern[i] == '-' {
 			i++ // consume '-'
 			hi, err = readRune()
 			if err != nil {

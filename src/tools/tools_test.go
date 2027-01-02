@@ -579,12 +579,21 @@ func TestGlobDoubleStarCharacterClassesAndBoundaries(t *testing.T) {
 		{pattern: "src/**/[0-9]*.sql", path: "src/01_init.sql", want: true},
 		{pattern: "src/**/[0-9]*.sql", path: "src/db/02_seed.sql", want: true},
 		{pattern: "src/**/[0-9]*.sql", path: "src/db/init.sql", want: false},
-		{pattern: "**/[!0-9]*.go", path: "pkg/main.go", want: true},
-		{pattern: "**/[!0-9]*.go", path: "pkg/123.go", want: false},
 		{pattern: "**/[^0-9]*.go", path: "pkg/main.go", want: true},
 		{pattern: "**/[^0-9]*.go", path: "pkg/123.go", want: false},
-		{pattern: "src/**/[!a]b.go", path: "src/xb.go", want: true},
-		{pattern: "src/**/[!a]b.go", path: "src/x/b.go", want: false},
+		{pattern: "src/**/[^a]b.go", path: "src/xb.go", want: true},
+		{pattern: "src/**/[^a]b.go", path: "src/x/b.go", want: false},
+		// Match Go path.Match semantics: '!' is literal inside [...], both with and without **.
+		{pattern: "src/**/[!a]*.go", path: "src/!main.go", want: true},
+		{pattern: "src/**/[!a]*.go", path: "src/app.go", want: true},
+		{pattern: "src/**/[!a]*.go", path: "src/main.go", want: false},
+		{pattern: "src/[!a]*.go", path: "src/!main.go", want: true},
+		{pattern: "src/[!a]*.go", path: "src/app.go", want: true},
+		{pattern: "src/[!a]*.go", path: "src/main.go", want: false},
+		// Malformed hyphen placement must not match via globMatcher (matches path.Match).
+		{pattern: "**/[a-]*.go", path: "dir/a.go", want: false},
+		{pattern: "**/[-a]*.go", path: "dir/a.go", want: false},
+		{pattern: "**/[a-b-c]*.go", path: "dir/a.go", want: false},
 		{pattern: "**/[{,}]id*.ts", path: "{id}.ts", want: true},
 		{pattern: "**/[{,}]id*.ts", path: "src/{id}.ts", want: true},
 		{pattern: "**/[.-0]*.txt", path: "a/.env.txt", want: true},
@@ -660,7 +669,16 @@ func TestGlobDoubleStarCharacterClassesAndBoundaries(t *testing.T) {
 	if !re.MatchString("dir/[a]1.go") || re.MatchString("dir/a1.go") {
 		t.Errorf("escaped bracket glob behaved unexpectedly")
 	}
-	for _, bad := range []string{"**/[abc", "**/[]", "**/[^]", "**/[z-a]", `**/foo\`} {
+	for _, pat := range []string{`**/[a\-]*.go`, `**/[\-a]*.go`} {
+		re, err := compileDoubleStarGlob(pat)
+		if err != nil {
+			t.Fatalf("compileDoubleStarGlob(%q) error: %v", pat, err)
+		}
+		if !re.MatchString("pkg/-main.go") || !re.MatchString("pkg/app.go") || re.MatchString("pkg/b.go") {
+			t.Errorf("compileDoubleStarGlob(%q) escaped hyphen behaved unexpectedly", pat)
+		}
+	}
+	for _, bad := range []string{"**/[abc", "**/[]", "**/[^]", "**/[z-a]", "**/[a-]", "**/[-a]", "**/[a-b-c]", "**/[a--z]", `**/foo\`} {
 		if _, err := compileDoubleStarGlob(bad); err == nil {
 			t.Errorf("compileDoubleStarGlob(%q) succeeded, want error", bad)
 		}
