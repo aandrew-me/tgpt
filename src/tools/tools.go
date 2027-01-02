@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/base"
@@ -1516,7 +1517,7 @@ func compileDoubleStarGlob(pattern string) (*regexp.Regexp, error) {
 	b.WriteByte('^')
 	for i := 0; i < len(pattern); {
 		switch {
-		case strings.HasPrefix(pattern[i:], "**/"):
+		case (i == 0 || pattern[i-1] == '/') && strings.HasPrefix(pattern[i:], "**/"):
 			b.WriteString("(?:.+/)?")
 			i += 3
 		case strings.HasPrefix(pattern[i:], "**"):
@@ -1528,11 +1529,124 @@ func compileDoubleStarGlob(pattern string) (*regexp.Regexp, error) {
 		case pattern[i] == '?':
 			b.WriteString("[^/]")
 			i++
+		case pattern[i] == '[':
+			n, err := writeGlobCharClass(&b, pattern[i:])
+			if err != nil {
+				return nil, err
+			}
+			i += n
+		case pattern[i] == '\\':
+			if i+1 >= len(pattern) {
+				return nil, path.ErrBadPattern
+			}
+			_, size := utf8.DecodeRuneInString(pattern[i+1:])
+			b.WriteString(regexp.QuoteMeta(pattern[i+1 : i+1+size]))
+			i += 1 + size
 		default:
-			b.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
-			i++
+			_, size := utf8.DecodeRuneInString(pattern[i:])
+			b.WriteString(regexp.QuoteMeta(pattern[i : i+size]))
+			i += size
 		}
 	}
 	b.WriteByte('$')
 	return regexp.Compile(b.String())
+}
+
+func writeGlobCharClass(b *strings.Builder, pattern string) (int, error) {
+	i := 1
+	if i >= len(pattern) {
+		return 0, path.ErrBadPattern
+	}
+	negated := false
+	if pattern[i] == '^' || pattern[i] == '!' {
+		negated = true
+		i++
+	}
+
+	readRune := func() (rune, error) {
+		if i >= len(pattern) {
+			return 0, path.ErrBadPattern
+		}
+		if pattern[i] == '\\' {
+			i++
+			if i >= len(pattern) {
+				return 0, path.ErrBadPattern
+			}
+		}
+		r, size := utf8.DecodeRuneInString(pattern[i:])
+		i += size
+		return r, nil
+	}
+
+	var cls strings.Builder
+	cls.WriteByte('[')
+	if negated {
+		cls.WriteString("^/")
+	}
+
+	elemCount := 0
+	wroteAny := negated
+	for i < len(pattern) {
+		if pattern[i] == ']' {
+			if elemCount == 0 {
+				return 0, path.ErrBadPattern
+			}
+			if !wroteAny {
+				// Positive class only contained '/', which cannot match inside a path segment.
+				b.WriteString(`[^\s\S]`)
+				return i + 1, nil
+			}
+			cls.WriteByte(']')
+			b.WriteString(cls.String())
+			return i + 1, nil
+		}
+
+		lo, err := readRune()
+		if err != nil {
+			return 0, err
+		}
+		hi := lo
+		if i < len(pattern) && pattern[i] == '-' && i+1 < len(pattern) && pattern[i+1] != ']' {
+			i++ // consume '-'
+			hi, err = readRune()
+			if err != nil {
+				return 0, err
+			}
+			if hi < lo {
+				return 0, path.ErrBadPattern
+			}
+		}
+		elemCount++
+
+		if !negated && lo <= '/' && '/' <= hi {
+			if lo < '/' {
+				writeRegexClassRange(&cls, lo, '/'-1)
+				wroteAny = true
+			}
+			if hi > '/' {
+				writeRegexClassRange(&cls, '/'+1, hi)
+				wroteAny = true
+			}
+			continue
+		}
+		writeRegexClassRange(&cls, lo, hi)
+		wroteAny = true
+	}
+	return 0, path.ErrBadPattern
+}
+
+func writeRegexClassRange(b *strings.Builder, lo, hi rune) {
+	writeRegexClassRune(b, lo)
+	if hi != lo {
+		b.WriteByte('-')
+		writeRegexClassRune(b, hi)
+	}
+}
+
+func writeRegexClassRune(b *strings.Builder, r rune) {
+	switch r {
+	case '\\', '-', ']', '[', '^':
+		b.WriteByte('\\')
+	}
+	b.WriteRune(r)
 }

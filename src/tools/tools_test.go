@@ -565,6 +565,108 @@ func TestGlobToolDoubleStar(t *testing.T) {
 	}
 }
 
+func TestGlobDoubleStarCharacterClassesAndBoundaries(t *testing.T) {
+	tests := []struct {
+		pattern string
+		path    string
+		want    bool
+	}{
+		// Character classes combined with **
+		{pattern: "**/[a-z]*.go", path: "main.go", want: true},
+		{pattern: "**/[a-z]*.go", path: "pkg/main.go", want: true},
+		{pattern: "**/[a-z]*.go", path: "pkg/Main.go", want: false},
+		{pattern: "**/[a-z]*.go", path: "pkg/123.go", want: false},
+		{pattern: "src/**/[0-9]*.sql", path: "src/01_init.sql", want: true},
+		{pattern: "src/**/[0-9]*.sql", path: "src/db/02_seed.sql", want: true},
+		{pattern: "src/**/[0-9]*.sql", path: "src/db/init.sql", want: false},
+		{pattern: "**/[!0-9]*.go", path: "pkg/main.go", want: true},
+		{pattern: "**/[!0-9]*.go", path: "pkg/123.go", want: false},
+		{pattern: "**/[^0-9]*.go", path: "pkg/main.go", want: true},
+		{pattern: "**/[^0-9]*.go", path: "pkg/123.go", want: false},
+		{pattern: "src/**/[!a]b.go", path: "src/xb.go", want: true},
+		{pattern: "src/**/[!a]b.go", path: "src/x/b.go", want: false},
+		{pattern: "**/[{,}]id*.ts", path: "{id}.ts", want: true},
+		{pattern: "**/[{,}]id*.ts", path: "src/{id}.ts", want: true},
+		{pattern: "**/[.-0]*.txt", path: "a/.env.txt", want: true},
+		{pattern: "**/[.-0]*.txt", path: "a/0.txt", want: true},
+		{pattern: "a/**/[.-0]b.txt", path: "a/x/b.txt", want: false},
+		// Non-segment-boundary **/ must still require a literal '/'
+		{pattern: "src/foo**/bar.go", path: "src/foobar.go", want: false},
+		{pattern: "src/foo**/bar.go", path: "src/foo/bar.go", want: true},
+		{pattern: "src/foo**/bar.go", path: "src/foobaz/bar.go", want: true},
+		{pattern: "src/foo**/bar.go", path: "src/foo/sub/bar.go", want: true},
+	}
+
+	for _, tc := range tests {
+		match, err := globMatcher(tc.pattern)
+		if err != nil {
+			t.Fatalf("globMatcher(%q) error: %v", tc.pattern, err)
+		}
+		if got := match(tc.path); got != tc.want {
+			t.Errorf("globMatcher(%q)(%q) = %v, want %v", tc.pattern, tc.path, got, tc.want)
+		}
+	}
+
+	// Verify end-to-end glob tool execution with character classes and non-boundary **/.
+	dir := t.TempDir()
+	for _, rel := range []string{
+		"pkg/main.go",
+		"pkg/Main.go",
+		"src/foobar.go",
+		"src/foo/bar.go",
+	} {
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0644); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+	}
+
+	r := NewRegistry()
+	r.RegisterBuiltinTools("glob")
+	ctx := context.Background()
+
+	argsJSON, _ := json.Marshal(map[string]string{"path": dir, "pattern": "**/[a-z]*.go"})
+	res, err := r.Execute(ctx, "glob", string(argsJSON))
+	if err != nil {
+		t.Fatalf("glob error: %v", err)
+	}
+	if !strings.Contains(res, filepath.Join(dir, "pkg", "main.go")) {
+		t.Errorf("**/[a-z]*.go missed pkg/main.go; got:\n%s", res)
+	}
+	if strings.Contains(res, filepath.Join(dir, "pkg", "Main.go")) {
+		t.Errorf("**/[a-z]*.go should not match pkg/Main.go; got:\n%s", res)
+	}
+
+	argsJSON, _ = json.Marshal(map[string]string{"path": dir, "pattern": "src/foo**/bar.go"})
+	res, err = r.Execute(ctx, "glob", string(argsJSON))
+	if err != nil {
+		t.Fatalf("glob error: %v", err)
+	}
+	if !strings.Contains(res, filepath.Join(dir, "src", "foo", "bar.go")) {
+		t.Errorf("src/foo**/bar.go missed src/foo/bar.go; got:\n%s", res)
+	}
+	if strings.Contains(res, filepath.Join(dir, "src", "foobar.go")) {
+		t.Errorf("src/foo**/bar.go should not match src/foobar.go; got:\n%s", res)
+	}
+
+	// Escaped metacharacters and invalid patterns in compileDoubleStarGlob.
+	re, err := compileDoubleStarGlob(`**/\[a\]*.go`)
+	if err != nil {
+		t.Fatalf("compileDoubleStarGlob escaped brackets: %v", err)
+	}
+	if !re.MatchString("dir/[a]1.go") || re.MatchString("dir/a1.go") {
+		t.Errorf("escaped bracket glob behaved unexpectedly")
+	}
+	for _, bad := range []string{"**/[abc", "**/[]", "**/[^]", "**/[z-a]", `**/foo\`} {
+		if _, err := compileDoubleStarGlob(bad); err == nil {
+			t.Errorf("compileDoubleStarGlob(%q) succeeded, want error", bad)
+		}
+	}
+}
+
 func TestGlobToolDotSlashPrefix(t *testing.T) {
 	dir := t.TempDir()
 	nestedDir := filepath.Join(dir, "src", "nested")
